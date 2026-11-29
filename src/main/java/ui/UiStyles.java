@@ -1,0 +1,279 @@
+package ui;
+
+import javax.swing.*;
+import javax.swing.border.Border;
+import javax.swing.border.TitledBorder;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellRenderer;
+import javax.swing.table.TableColumnModel;
+import java.awt.*;
+import java.util.List;
+
+public final class UiStyles {
+    public static final Color APP_BG = new Color(241, 245, 249);
+    public static final Color CARD_BG = Color.WHITE;
+    public static final Color HEADER_NAVY = new Color(15, 23, 42);
+    public static final Color SUBHEADER_SLATE = new Color(51, 65, 85);
+    public static final Color ROW_ALT = new Color(248, 250, 252);
+    public static final Color ROW_SELECTED = new Color(219, 234, 254);
+    public static final Color TABLE_HEADER_BG = new Color(241, 245, 249);
+    public static final Color BORDER_SUBTLE = new Color(203, 213, 225);
+
+    public static final Color TEXT_PRIMARY = new Color(15, 23, 42);
+    public static final Color TEXT_SECONDARY = new Color(71, 85, 105);
+    public static final Color TEXT_MUTED = new Color(100, 116, 139);
+
+    public static final Color ACCENT_BLUE = new Color(37, 99, 235);
+    public static final Color ACCENT_BLUE_HOVER = new Color(29, 78, 216);
+    public static final Color CHIP_BG = new Color(239, 246, 255);
+    public static final Color CHIP_BORDER = new Color(147, 197, 253);
+
+    public static final Color SUCCESS_BG = new Color(220, 252, 231);
+    public static final Color SUCCESS_FG = new Color(22, 101, 52);
+    public static final Color WARN_BG = new Color(254, 249, 195);
+    public static final Color WARN_FG = new Color(133, 77, 14);
+    public static final Color ERROR_BG = new Color(254, 226, 226);
+    public static final Color ERROR_FG = new Color(153, 27, 27);
+
+    public static final Font FONT_BANNER_TITLE = new Font("SansSerif", Font.BOLD, 18);
+    public static final Font FONT_BANNER_SUB = new Font("SansSerif", Font.PLAIN, 12);
+    public static final Font FONT_SECTION = new Font("SansSerif", Font.BOLD, 14);
+    public static final Font FONT_LABEL = new Font("SansSerif", Font.PLAIN, 13);
+    public static final Font FONT_BOLD = new Font("SansSerif", Font.BOLD, 13);
+    public static final Font FONT_SMALL = new Font("SansSerif", Font.PLAIN, 12);
+    public static final Font FONT_TABLE = new Font("SansSerif", Font.PLAIN, 12);
+
+    private UiStyles() {
+    }
+
+    public static Border cardBorder() {
+        return BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER_SUBTLE, 1, true),
+                BorderFactory.createEmptyBorder(14, 16, 14, 16)
+        );
+    }
+
+    public static Border titledCardBorder(String title) {
+        Border line = BorderFactory.createLineBorder(BORDER_SUBTLE, 1, true);
+        Border titled = BorderFactory.createTitledBorder(
+                line,
+                title,
+                TitledBorder.LEFT,
+                TitledBorder.TOP,
+                FONT_BOLD,
+                TEXT_PRIMARY
+        );
+        return BorderFactory.createCompoundBorder(titled, BorderFactory.createEmptyBorder(14, 16, 14, 16));
+    }
+
+    public static void styleInput(JTextField field) {
+        field.setFont(FONT_LABEL);
+        field.setForeground(TEXT_PRIMARY);
+        field.setBackground(CARD_BG);
+        field.setCaretColor(ACCENT_BLUE);
+        field.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER_SUBTLE, 1, true),
+                BorderFactory.createEmptyBorder(7, 10, 7, 10)
+        ));
+    }
+
+    public static void styleComboBox(JComboBox<?> combo) {
+        combo.setFont(FONT_LABEL);
+        combo.setForeground(TEXT_PRIMARY);
+        combo.setBackground(CARD_BG);
+    }
+
+    public static void stylePrimaryButton(JButton button) {
+        button.setFont(FONT_BOLD);
+        button.setBackground(ACCENT_BLUE);
+        button.setForeground(Color.WHITE);
+        button.setFocusPainted(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(ACCENT_BLUE_HOVER, 1, true),
+                BorderFactory.createEmptyBorder(9, 14, 9, 14)
+        ));
+    }
+
+    public static void styleSecondaryButton(JButton button) {
+        button.setFont(FONT_BOLD);
+        button.setBackground(CARD_BG);
+        button.setForeground(TEXT_PRIMARY);
+        button.setFocusPainted(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER_SUBTLE, 1, true),
+                BorderFactory.createEmptyBorder(7, 12, 7, 12)
+        ));
+    }
+
+    public static void styleChipButton(JButton button) {
+        button.setFont(FONT_SMALL);
+        button.setBackground(CHIP_BG);
+        button.setForeground(ACCENT_BLUE_HOVER);
+        button.setFocusPainted(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(CHIP_BORDER, 1, true),
+                BorderFactory.createEmptyBorder(4, 9, 4, 9)
+        ));
+    }
+
+    public static JTable createItemsTable() {
+        String[] cols = {"ID", "Item Name", "Category", "Available", "Total", "Status"};
+        DefaultTableModel model = new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        JTable table = new JTable(model) {
+            @Override
+            public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
+                Component comp = super.prepareRenderer(renderer, row, column);
+                boolean selected = isRowSelected(row);
+                if (!selected) {
+                    comp.setBackground(row % 2 == 0 ? CARD_BG : ROW_ALT);
+                    comp.setForeground(TEXT_PRIMARY);
+                } else {
+                    comp.setBackground(ROW_SELECTED);
+                    comp.setForeground(TEXT_PRIMARY);
+                }
+
+                if (column == 5 && !selected) {
+                    String val = String.valueOf(getValueAt(row, column));
+                    comp.setForeground("AVAILABLE".equalsIgnoreCase(val) ? SUCCESS_FG : ERROR_FG);
+                }
+                return comp;
+            }
+        };
+
+        configureTable(table, 32);
+
+        DefaultTableCellRenderer centerRenderer = new DefaultTableCellRenderer();
+        centerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
+
+        DefaultTableCellRenderer leftRenderer = new DefaultTableCellRenderer();
+        leftRenderer.setHorizontalAlignment(SwingConstants.LEFT);
+
+        TableColumnModel cm = table.getColumnModel();
+        cm.getColumn(0).setPreferredWidth(45);
+        cm.getColumn(0).setMaxWidth(55);
+        cm.getColumn(0).setCellRenderer(centerRenderer);
+
+        cm.getColumn(1).setPreferredWidth(185);
+        cm.getColumn(1).setCellRenderer(leftRenderer);
+
+        cm.getColumn(2).setPreferredWidth(135);
+        cm.getColumn(2).setCellRenderer(leftRenderer);
+
+        cm.getColumn(3).setPreferredWidth(85);
+        cm.getColumn(3).setMinWidth(80);
+        cm.getColumn(3).setCellRenderer(centerRenderer);
+
+        cm.getColumn(4).setPreferredWidth(60);
+        cm.getColumn(4).setMinWidth(55);
+        cm.getColumn(4).setCellRenderer(centerRenderer);
+
+        cm.getColumn(5).setPreferredWidth(105);
+        cm.getColumn(5).setMinWidth(95);
+        cm.getColumn(5).setCellRenderer(centerRenderer);
+
+        return table;
+    }
+
+    public static JTable createRequestsLogTable() {
+        String[] cols = {"#", "Borrower", "Item", "Qty", "Expected Return", "Status"};
+        DefaultTableModel model = new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        JTable table = new JTable(model) {
+            @Override
+            public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
+                Component comp = super.prepareRenderer(renderer, row, column);
+                boolean selected = isRowSelected(row);
+                if (!selected) {
+                    comp.setBackground(row % 2 == 0 ? CARD_BG : ROW_ALT);
+                    comp.setForeground(TEXT_PRIMARY);
+                } else {
+                    comp.setBackground(ROW_SELECTED);
+                    comp.setForeground(TEXT_PRIMARY);
+                }
+
+                if (column == 5 && !selected) {
+                    String status = String.valueOf(getValueAt(row, column));
+                    if ("APPROVED".equalsIgnoreCase(status) || "RETURNED".equalsIgnoreCase(status)) {
+                        comp.setForeground(SUCCESS_FG);
+                    } else if ("PENDING".equalsIgnoreCase(status)) {
+                        comp.setForeground(WARN_FG);
+                    } else if ("REJECTED".equalsIgnoreCase(status)) {
+                        comp.setForeground(ERROR_FG);
+                    }
+                }
+                return comp;
+            }
+        };
+
+        configureTable(table, 30);
+
+        DefaultTableCellRenderer centerRenderer = new DefaultTableCellRenderer();
+        centerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
+
+        DefaultTableCellRenderer leftRenderer = new DefaultTableCellRenderer();
+        leftRenderer.setHorizontalAlignment(SwingConstants.LEFT);
+
+        TableColumnModel cm = table.getColumnModel();
+        cm.getColumn(0).setPreferredWidth(42);
+        cm.getColumn(0).setMaxWidth(52);
+        cm.getColumn(0).setCellRenderer(centerRenderer);
+
+        cm.getColumn(1).setPreferredWidth(135);
+        cm.getColumn(1).setCellRenderer(leftRenderer);
+
+        cm.getColumn(2).setPreferredWidth(155);
+        cm.getColumn(2).setCellRenderer(leftRenderer);
+
+        cm.getColumn(3).setPreferredWidth(45);
+        cm.getColumn(3).setMaxWidth(60);
+        cm.getColumn(3).setCellRenderer(centerRenderer);
+
+        cm.getColumn(4).setPreferredWidth(110);
+        cm.getColumn(4).setCellRenderer(centerRenderer);
+
+        cm.getColumn(5).setPreferredWidth(95);
+        cm.getColumn(5).setCellRenderer(centerRenderer);
+
+        return table;
+    }
+
+    private static void configureTable(JTable table, int headerHeight) {
+        table.setFont(FONT_TABLE);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setRowHeight(28);
+        table.setIntercellSpacing(new Dimension(8, 2));
+        table.setShowHorizontalLines(true);
+        table.setShowVerticalLines(false);
+        table.setGridColor(new Color(226, 232, 240));
+        table.setFillsViewportHeight(true);
+
+        table.getTableHeader().setFont(FONT_BOLD);
+        table.getTableHeader().setBackground(TABLE_HEADER_BG);
+        table.getTableHeader().setForeground(TEXT_SECONDARY);
+        table.getTableHeader().setReorderingAllowed(false);
+        table.getTableHeader().setPreferredSize(new Dimension(0, headerHeight));
+    }
+
+    public static void fillTable(JTable table, List<Object[]> rows) {
+        DefaultTableModel model = (DefaultTableModel) table.getModel();
+        model.setRowCount(0);
+        for (Object[] row : rows) {
+            model.addRow(row);
+        }
+    }
+}

@@ -1,0 +1,12 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Run CCS Item Borrowing System",
+            "request": "launch",
+            "mainClass": "css.Main",
+            "vmArgs": "--enable-native-access=ALL-UNNAMED"
+        }
+    ]
+}

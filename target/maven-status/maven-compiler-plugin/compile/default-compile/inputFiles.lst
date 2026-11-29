@@ -1,7 +1,12 @@
-/Users/johnpatrickescaran/Documents/OOP/borrowing_system/src/main/java/com/css/model/BorrowRequest.java
-/Users/johnpatrickescaran/Documents/OOP/borrowing_system/src/main/java/com/css/model/Item.java
-/Users/johnpatrickescaran/Documents/OOP/borrowing_system/src/main/java/com/css/model/User.java
-/Users/johnpatrickescaran/Documents/OOP/borrowing_system/src/main/java/com/css/model/Role.java
-/Users/johnpatrickescaran/Documents/OOP/borrowing_system/src/main/java/com/css/Main.java
-/Users/johnpatrickescaran/Documents/OOP/borrowing_system/src/main/java/com/css/model/service/ui/ItemBorrowingGUI.java
-/Users/johnpatrickescaran/Documents/OOP/borrowing_system/src/main/java/com/css/model/service/BorrowSystem.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/css/Main.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/model/BorrowRequest.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/model/Item.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/model/Role.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/model/User.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/service/BorrowingSystem.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/ui/AdminDashboardPanel.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/ui/AdminLoginPanel.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/ui/CalendarDatePicker.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/ui/InstructorRequestPanel.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/ui/ItemBorrowingGUI.java
+/Users/johnpatrickescaran/Documents/GitHub/sit in sys/first-borrowing-system-javaswing/src/main/java/ui/UiStyles.java
