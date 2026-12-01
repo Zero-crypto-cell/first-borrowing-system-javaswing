@@ -26,6 +26,20 @@ public class BorrowingSystem {
     private static final String DB_FILE_NAME = "ccs_borrowing.db";
     private static final String DB_URL = "jdbc:sqlite:" + DB_FILE_NAME + "?busy_timeout=5000";
 
+    public static final class KpiSummary {
+        public final int availableUnits;
+        public final int pendingRequests;
+        public final int activeBorrows;
+        public final int overdueItems;
+
+        public KpiSummary(int availableUnits, int pendingRequests, int activeBorrows, int overdueItems) {
+            this.availableUnits = availableUnits;
+            this.pendingRequests = pendingRequests;
+            this.activeBorrows = activeBorrows;
+            this.overdueItems = overdueItems;
+        }
+    }
+
     public BorrowingSystem() {
         initDatabase();
         seedDefaultDataIfEmpty();
@@ -118,12 +132,18 @@ public class BorrowingSystem {
     }
 
     private void seedDefaultDataIfEmpty() {
+        ensureDefaultAdminExists();
+        seedSampleItemsIfEmpty();
+    }
+
+    public void ensureDefaultAdminExists() {
+        String checkSql = "SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER('admin')";
+        String insertSql = "INSERT INTO users (username, password, full_name, role) VALUES (?, ?, ?, ?)";
         try (Connection conn = connect();
              Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM users")) {
+             ResultSet rs = stmt.executeQuery(checkSql)) {
             if (rs.next() && rs.getInt(1) == 0) {
-                try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO users (username, password, full_name, role) VALUES (?, ?, ?, ?)")) {
+                try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
                     ps.setString(1, "admin");
                     ps.setString(2, "admin123");
                     ps.setString(3, "CCS Lab Admin");
@@ -132,20 +152,76 @@ public class BorrowingSystem {
                 }
             }
         } catch (SQLException e) {
-            throw new IllegalStateException("Failed seeding admin user: " + e.getMessage(), e);
+            throw new IllegalStateException("Failed ensuring default admin user: " + e.getMessage(), e);
+        }
+    }
+
+    public int seedSampleItemsIfEmpty() {
+        Object[][] defaults = {
+                {"HDMI Cable (2m)", "Cables", 5},
+                {"Arduino Uno R3 Kit", "Microcontrollers", 3},
+                {"Logitech Presenter", "Peripherals", 2}
+        };
+
+        List<Item> existing = getAllItems();
+        Set<String> existingNames = new HashSet<>();
+        for (Item item : existing) {
+            existingNames.add(item.getName().trim().toLowerCase());
         }
 
-        try (Connection conn = connect();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM items")) {
-            if (rs.next() && rs.getInt(1) == 0) {
-                addItem("HDMI Cable (2m)", "Cables", 5);
-                addItem("Arduino Uno R3 Kit", "Microcontrollers", 3);
-                addItem("Logitech Presenter", "Peripherals", 2);
+        int added = 0;
+        for (Object[] row : defaults) {
+            String name = (String) row[0];
+            String category = (String) row[1];
+            int qty = (Integer) row[2];
+            if (!existingNames.contains(name.toLowerCase())) {
+                addItem(name, category, qty, Item.Condition.GOOD, "Sample CCS demo item");
+                added++;
+            }
+        }
+        return added;
+    }
+
+    public void resetToCleanDemoState() {
+        try (Connection conn = connect()) {
+            conn.setAutoCommit(false);
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("DELETE FROM borrow_requests");
+                stmt.execute("DELETE FROM items");
+                stmt.execute("DELETE FROM sqlite_sequence WHERE name IN ('items', 'borrow_requests')");
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
             }
         } catch (SQLException e) {
-            throw new IllegalStateException("Failed seeding default items: " + e.getMessage(), e);
+            throw new IllegalStateException("Failed resetting demo state: " + e.getMessage(), e);
         }
+
+        ensureDefaultAdminExists();
+        seedSampleItemsIfEmpty();
+    }
+
+    public KpiSummary getKpiSummary() {
+        int availableUnits = 0;
+        for (Item item : getAllItems()) {
+            if (item.isAvailable()) {
+                availableUnits += item.getAvailableQuantity();
+            }
+        }
+
+        List<BorrowRequest> pending = getPendingRequests();
+        List<BorrowRequest> active = getBorrowedRecords();
+        int overdueCount = 0;
+        for (BorrowRequest req : active) {
+            if (req.isOverdue()) {
+                overdueCount++;
+            }
+        }
+
+        return new KpiSummary(availableUnits, pending.size(), active.size(), overdueCount);
     }
 
     public User login(String username, String password) {

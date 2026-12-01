@@ -46,6 +46,10 @@ public class InstructorRequestPanel extends JPanel {
     private JButton minusBtn;
     private JButton plusBtn;
     private JButton submitBtn;
+    private JLabel kpiAvailableValue;
+    private JLabel kpiPendingValue;
+    private JLabel kpiActiveValue;
+    private JLabel kpiOverdueValue;
     private boolean updatingQtyField = false;
 
     public InstructorRequestPanel(BorrowingSystem system) {
@@ -61,6 +65,19 @@ public class InstructorRequestPanel extends JPanel {
     public void refreshAll() {
         refreshItems();
         refreshHistory();
+        refreshKpiStrip();
+    }
+
+    private void refreshKpiStrip() {
+        if (kpiAvailableValue == null || kpiPendingValue == null || kpiActiveValue == null || kpiOverdueValue == null) {
+            return;
+        }
+        BorrowingSystem.KpiSummary kpi = system.getKpiSummary();
+        kpiAvailableValue.setText(String.valueOf(kpi.availableUnits));
+        kpiPendingValue.setText(String.valueOf(kpi.pendingRequests));
+        kpiActiveValue.setText(String.valueOf(kpi.activeBorrows));
+        kpiOverdueValue.setText(String.valueOf(kpi.overdueItems));
+        kpiOverdueValue.setForeground(kpi.overdueItems > 0 ? UiStyles.ERROR_FG : UiStyles.TEXT_PRIMARY);
     }
 
     public void refreshItems() {
@@ -95,6 +112,7 @@ public class InstructorRequestPanel extends JPanel {
             itemsTable.setRowSelectionInterval(0, 0);
         }
         syncSelectionDetails();
+        refreshKpiStrip();
     }
 
     public void refreshHistory() {
@@ -119,6 +137,7 @@ public class InstructorRequestPanel extends JPanel {
         if (historyCountBadge != null) {
             historyCountBadge.setText(filtered.size() + " record(s)");
         }
+        refreshKpiStrip();
     }
 
     private void installLifecycleRefreshListeners() {
@@ -200,6 +219,8 @@ public class InstructorRequestPanel extends JPanel {
     }
 
     private void buildUI() {
+        add(buildKpiStrip(), BorderLayout.NORTH);
+
         JSplitPane horizontalSplit = new JSplitPane(
                 JSplitPane.HORIZONTAL_SPLIT,
                 buildLeftColumn(),
@@ -210,6 +231,42 @@ public class InstructorRequestPanel extends JPanel {
         horizontalSplit.setBorder(null);
         horizontalSplit.setBackground(UiStyles.APP_BG);
         add(horizontalSplit, BorderLayout.CENTER);
+    }
+
+    private JPanel buildKpiStrip() {
+        JPanel strip = new JPanel(new GridLayout(1, 4, 12, 0));
+        strip.setBackground(UiStyles.APP_BG);
+
+        kpiAvailableValue = new JLabel("0");
+        kpiPendingValue = new JLabel("0");
+        kpiActiveValue = new JLabel("0");
+        kpiOverdueValue = new JLabel("0");
+
+        strip.add(createKpiCard("Available Units", kpiAvailableValue, UiStyles.SUCCESS_FG));
+        strip.add(createKpiCard("Pending Requests", kpiPendingValue, UiStyles.WARN_FG));
+        strip.add(createKpiCard("Active Borrows", kpiActiveValue, UiStyles.TEXT_PRIMARY));
+        strip.add(createKpiCard("Overdue Items", kpiOverdueValue, UiStyles.ERROR_FG));
+        return strip;
+    }
+
+    private static JPanel createKpiCard(String titleText, JLabel valueLabel, Color accentColor) {
+        JPanel card = new JPanel(new BorderLayout(0, 2));
+        card.setBackground(UiStyles.CARD_BG);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UiStyles.BORDER_SUBTLE, 1, true),
+                BorderFactory.createEmptyBorder(8, 12, 8, 12)
+        ));
+
+        JLabel title = new JLabel(titleText);
+        title.setFont(UiStyles.FONT_SMALL);
+        title.setForeground(UiStyles.TEXT_MUTED);
+
+        valueLabel.setFont(UiStyles.FONT_SECTION);
+        valueLabel.setForeground(accentColor);
+
+        card.add(title, BorderLayout.NORTH);
+        card.add(valueLabel, BorderLayout.CENTER);
+        return card;
     }
 
     private JSplitPane buildLeftColumn() {

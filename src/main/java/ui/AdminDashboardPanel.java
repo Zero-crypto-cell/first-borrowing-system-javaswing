@@ -31,6 +31,10 @@ public class AdminDashboardPanel extends JPanel {
     private final Runnable onLogout;
     private final List<Runnable> allRefreshers = new ArrayList<>();
     private JTabbedPane adminTabs;
+    private JLabel kpiAvailableValue;
+    private JLabel kpiPendingValue;
+    private JLabel kpiActiveValue;
+    private JLabel kpiOverdueValue;
 
     private static class ItemFormData {
         final String name;
@@ -72,6 +76,19 @@ public class AdminDashboardPanel extends JPanel {
         if (adminTabs != null && adminTabs.getSelectedIndex() >= 0 && adminTabs.getSelectedIndex() < allRefreshers.size()) {
             allRefreshers.get(adminTabs.getSelectedIndex()).run();
         }
+        refreshKpiStrip();
+    }
+
+    private void refreshKpiStrip() {
+        if (kpiAvailableValue == null || kpiPendingValue == null || kpiActiveValue == null || kpiOverdueValue == null) {
+            return;
+        }
+        BorrowingSystem.KpiSummary kpi = system.getKpiSummary();
+        kpiAvailableValue.setText(String.valueOf(kpi.availableUnits));
+        kpiPendingValue.setText(String.valueOf(kpi.pendingRequests));
+        kpiActiveValue.setText(String.valueOf(kpi.activeBorrows));
+        kpiOverdueValue.setText(String.valueOf(kpi.overdueItems));
+        kpiOverdueValue.setForeground(kpi.overdueItems > 0 ? UiStyles.ERROR_FG : UiStyles.TEXT_PRIMARY);
     }
 
     private void buildUI() {
@@ -102,13 +119,54 @@ public class AdminDashboardPanel extends JPanel {
         top.add(left, BorderLayout.WEST);
         top.add(logoutBtn, BorderLayout.EAST);
 
+        JPanel northStack = new JPanel(new BorderLayout(0, 10));
+        northStack.setBackground(UiStyles.APP_BG);
+        northStack.add(top, BorderLayout.NORTH);
+        northStack.add(buildKpiStrip(), BorderLayout.SOUTH);
+
         adminTabs = buildAdminTabs();
         adminTabs.setFont(UiStyles.FONT_BOLD);
         adminTabs.setBackground(UiStyles.APP_BG);
         adminTabs.setForeground(UiStyles.TEXT_PRIMARY);
 
-        add(top, BorderLayout.NORTH);
+        add(northStack, BorderLayout.NORTH);
         add(adminTabs, BorderLayout.CENTER);
+    }
+
+    private JPanel buildKpiStrip() {
+        JPanel strip = new JPanel(new GridLayout(1, 4, 12, 0));
+        strip.setBackground(UiStyles.APP_BG);
+
+        kpiAvailableValue = new JLabel("0");
+        kpiPendingValue = new JLabel("0");
+        kpiActiveValue = new JLabel("0");
+        kpiOverdueValue = new JLabel("0");
+
+        strip.add(createKpiCard("Available Units", kpiAvailableValue, UiStyles.SUCCESS_FG));
+        strip.add(createKpiCard("Pending Requests", kpiPendingValue, UiStyles.WARN_FG));
+        strip.add(createKpiCard("Active Borrows", kpiActiveValue, UiStyles.TEXT_PRIMARY));
+        strip.add(createKpiCard("Overdue Items", kpiOverdueValue, UiStyles.ERROR_FG));
+        return strip;
+    }
+
+    private static JPanel createKpiCard(String titleText, JLabel valueLabel, Color accentColor) {
+        JPanel card = new JPanel(new BorderLayout(0, 2));
+        card.setBackground(UiStyles.CARD_BG);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UiStyles.BORDER_SUBTLE, 1, true),
+                BorderFactory.createEmptyBorder(8, 12, 8, 12)
+        ));
+
+        JLabel title = new JLabel(titleText);
+        title.setFont(UiStyles.FONT_SMALL);
+        title.setForeground(UiStyles.TEXT_MUTED);
+
+        valueLabel.setFont(UiStyles.FONT_SECTION);
+        valueLabel.setForeground(accentColor);
+
+        card.add(title, BorderLayout.NORTH);
+        card.add(valueLabel, BorderLayout.CENTER);
+        return card;
     }
 
     private JTabbedPane buildAdminTabs() {
@@ -134,10 +192,14 @@ public class AdminDashboardPanel extends JPanel {
         JButton addBtn = new JButton("Add Item");
         JButton updBtn = new JButton("Update Item");
         JButton delBtn = new JButton("Remove Item");
+        JButton seedSamplesBtn = new JButton("Restore Sample Items");
+        JButton demoResetBtn = new JButton("Clean Demo Reset");
         UiStyles.styleSecondaryButton(searchBtn);
         UiStyles.stylePrimaryButton(addBtn);
         UiStyles.styleSecondaryButton(updBtn);
         UiStyles.styleSecondaryButton(delBtn);
+        UiStyles.styleSecondaryButton(seedSamplesBtn);
+        UiStyles.styleSecondaryButton(demoResetBtn);
 
         Runnable refreshItems = () -> {
             String k = search.getText().trim().toLowerCase();
@@ -154,6 +216,7 @@ public class AdminDashboardPanel extends JPanel {
             itemsCache.clear();
             itemsCache.addAll(list);
             fill(itemsT, itemRows(list));
+            refreshKpiStrip();
         };
         allRefreshers.add(refreshItems);
         searchBtn.addActionListener(e -> refreshItems.run());
@@ -199,7 +262,48 @@ public class AdminDashboardPanel extends JPanel {
                 });
             }
         });
-        tabs.addTab("Items", tablePanel(itemsT, row("Search:", search, onlyAvail, searchBtn), row(addBtn, updBtn, delBtn)));
+
+        seedSamplesBtn.addActionListener(e -> attempt(() -> {
+            system.ensureDefaultAdminExists();
+            int added = system.seedSampleItemsIfEmpty();
+            refreshItems.run();
+            JOptionPane.showMessageDialog(
+                    this,
+                    added > 0
+                            ? "Restored " + added + " missing sample CCS item(s) and verified default admin (admin / admin123)."
+                            : "Default admin (admin / admin123) and sample CCS items are already present.",
+                    "Sample Seed Data",
+                    JOptionPane.INFORMATION_MESSAGE
+            );
+        }));
+
+        demoResetBtn.addActionListener(e -> {
+            int confirm = JOptionPane.showConfirmDialog(
+                    this,
+                    "Reset all borrow requests and inventory back to the clean CCS demo state?\n"
+                            + "Default admin (admin / admin123) and sample items (HDMI Cable (2m), Arduino Uno R3 Kit, Logitech Presenter) will be restored.",
+                    "Confirm Clean Demo Reset",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.WARNING_MESSAGE
+            );
+            if (confirm == JOptionPane.YES_OPTION) {
+                attempt(() -> {
+                    system.resetToCleanDemoState();
+                    refreshAllTabs();
+                    JOptionPane.showMessageDialog(
+                            this,
+                            "Demo state restored with default admin and sample CCS items.",
+                            "Demo Reset Complete",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                });
+            }
+        });
+
+        tabs.addTab(
+                "Items",
+                tablePanel(itemsT, row("Search:", search, onlyAvail, searchBtn), row(addBtn, updBtn, delBtn, seedSamplesBtn, demoResetBtn))
+        );
 
         String[] reqCols = {"Req #", "Item", "Qty", "Borrower", "Room / Lab", "Requested", "Return Window", "Returned", "Admin Note", "Status"};
         List<BorrowRequest> pendingCache = new ArrayList<>();
@@ -215,6 +319,7 @@ public class AdminDashboardPanel extends JPanel {
             pendingCache.clear();
             pendingCache.addAll(system.getPendingRequests());
             fill(reqT, requestRows(pendingCache));
+            refreshKpiStrip();
         };
         allRefreshers.add(refreshReq);
 
@@ -275,6 +380,7 @@ public class AdminDashboardPanel extends JPanel {
             borrowedCache.clear();
             borrowedCache.addAll(system.getBorrowedRecords());
             fill(borrowedT, requestRows(borrowedCache));
+            refreshKpiStrip();
         };
         allRefreshers.add(refreshBorrowed);
 
@@ -321,6 +427,7 @@ public class AdminDashboardPanel extends JPanel {
             historyCache.clear();
             historyCache.addAll(system.getHistory());
             fill(histT, requestRows(historyCache));
+            refreshKpiStrip();
         };
         allRefreshers.add(refreshHist);
 
@@ -348,18 +455,12 @@ public class AdminDashboardPanel extends JPanel {
                 }
                 attempt(() -> {
                     system.clearBorrowHistory();
-                    refreshHist.run();
-                    refreshReq.run();
-                    refreshBorrowed.run();
-                    refreshItems.run();
+                    refreshAllTabs();
                 });
             } else if (choice == JOptionPane.NO_OPTION) {
                 attempt(() -> {
                     system.clearBorrowHistory();
-                    refreshHist.run();
-                    refreshReq.run();
-                    refreshBorrowed.run();
-                    refreshItems.run();
+                    refreshAllTabs();
                 });
             }
         });
@@ -370,6 +471,7 @@ public class AdminDashboardPanel extends JPanel {
             if (idx >= 0 && idx < allRefreshers.size()) {
                 allRefreshers.get(idx).run();
             }
+            refreshKpiStrip();
         });
         return tabs;
     }
