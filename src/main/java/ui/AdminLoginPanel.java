@@ -151,4 +151,4 @@ public class AdminLoginPanel extends JPanel {
             feedbackBanner.setForeground(UiStyles.ERROR_FG);
         }
     }
-}   
+}

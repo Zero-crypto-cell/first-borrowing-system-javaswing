@@ -1,6 +1,7 @@
 package model;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 
 public class BorrowRequest {
     public enum Status {
@@ -14,12 +15,26 @@ public class BorrowRequest {
     private final User borrower;
     private final Item item;
     private final int quantity;
+    private final String roomLab;
     private final LocalDate requestDate;
     private LocalDate dueDate;
     private LocalDate returnDate;
+    private String adminNote = "";
     private Status status = Status.PENDING;
 
     public BorrowRequest(int id, User borrower, Item item, int quantity, LocalDate requestDate, LocalDate dueDate) {
+        this(id, borrower, item, quantity, "", requestDate, dueDate);
+    }
+
+    public BorrowRequest(
+            int id,
+            User borrower,
+            Item item,
+            int quantity,
+            String roomLab,
+            LocalDate requestDate,
+            LocalDate dueDate
+    ) {
         if (quantity < 1) {
             throw new IllegalArgumentException("Quantity must be at least 1.");
         }
@@ -27,6 +42,7 @@ public class BorrowRequest {
         this.borrower = borrower;
         this.item = item;
         this.quantity = quantity;
+        this.roomLab = roomLab == null ? "" : roomLab.trim();
         this.requestDate = requestDate;
         this.dueDate = dueDate;
     }
@@ -45,6 +61,26 @@ public class BorrowRequest {
 
     public int getQuantity() {
         return quantity;
+    }
+
+    public String getRoomLab() {
+        return roomLab;
+    }
+
+    public String getRoomLabDisplay() {
+        return (roomLab == null || roomLab.isBlank()) ? "-" : roomLab.trim();
+    }
+
+    public String getAdminNote() {
+        return adminNote;
+    }
+
+    public void setAdminNote(String adminNote) {
+        this.adminNote = adminNote == null ? "" : adminNote.trim();
+    }
+
+    public String getAdminNoteDisplay() {
+        return (adminNote == null || adminNote.isBlank()) ? "-" : adminNote.trim();
     }
 
     public LocalDate getRequestDate() {
@@ -73,6 +109,67 @@ public class BorrowRequest {
 
     public void setReturnDate(LocalDate returnDate) {
         this.returnDate = returnDate;
+    }
+
+    public boolean isDueToday() {
+        return status == Status.APPROVED && dueDate != null && dueDate.isEqual(LocalDate.now());
+    }
+
+    public boolean isOverdue() {
+        return status == Status.APPROVED && dueDate != null && dueDate.isBefore(LocalDate.now());
+    }
+
+    public long getDaysRemainingOrOverdue() {
+        if (dueDate == null) {
+            return 0;
+        }
+        return ChronoUnit.DAYS.between(LocalDate.now(), dueDate);
+    }
+
+    public String getDueIndicator() {
+        if (dueDate == null) {
+            return "-";
+        }
+        if (status != Status.APPROVED) {
+            return dueDate.toString();
+        }
+        long diff = getDaysRemainingOrOverdue();
+        if (diff < 0) {
+            long overdueDays = Math.abs(diff);
+            return dueDate + " (OVERDUE by " + overdueDays + (overdueDays == 1 ? " day)" : " days)");
+        }
+        if (diff == 0) {
+            return dueDate + " (DUE TODAY)";
+        }
+        return dueDate + " (" + diff + (diff == 1 ? " day left)" : " days left)");
+    }
+
+    public String getDueTooltip() {
+        StringBuilder sb = new StringBuilder();
+        if (dueDate == null) {
+            sb.append("No return date set yet");
+        } else if (status != Status.APPROVED) {
+            sb.append("Status: ").append(status.name()).append(" | Scheduled return: ").append(dueDate);
+        } else {
+            long diff = getDaysRemainingOrOverdue();
+            if (diff < 0) {
+                long overdueDays = Math.abs(diff);
+                sb.append("OVERDUE: Past due date (").append(dueDate).append(") by ")
+                        .append(overdueDays).append(overdueDays == 1 ? " day. Follow up with borrower." : " days. Follow up with borrower.");
+            } else if (diff == 0) {
+                sb.append("DUE TODAY (").append(dueDate).append("): Expected back today.");
+            } else {
+                sb.append("Active loan: ").append(diff).append(diff == 1 ? " day remaining" : " days remaining")
+                        .append(" (Due ").append(dueDate).append(").");
+            }
+        }
+        if (roomLab != null && !roomLab.isBlank()) {
+            sb.append(" | Room/Lab: ").append(roomLab);
+        }
+        if (adminNote != null && !adminNote.isBlank()) {
+            sb.append(" | Admin Note: ").append(adminNote);
+        }
+        return sb.toString();
     }
 
     public void approve() {

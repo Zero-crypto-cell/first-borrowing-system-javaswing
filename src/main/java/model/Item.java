@@ -1,26 +1,72 @@
 package model;
 
 public class Item {
-    public enum Status {
-        AVAILABLE,
-        OUT_OF_STOCK
+    public enum Condition {
+        GOOD("Good"),
+        NEEDS_CHECK("Needs Check"),
+        DAMAGED("Damaged");
+
+        private final String label;
+
+        Condition(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public static Condition fromString(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return GOOD;
+            }
+            String normalized = raw.trim().toUpperCase().replace(' ', '_').replace('-', '_');
+            for (Condition c : values()) {
+                if (c.name().equals(normalized) || c.label.equalsIgnoreCase(raw.trim())) {
+                    return c;
+                }
+            }
+            return GOOD;
+        }
     }
 
     private final int id;
-    private String name;
-    private String category;
-    private int totalQuantity;
+    private final String name;
+    private final String category;
+    private final int totalQuantity;
     private int availableQuantity;
+    private Condition condition;
+    private String conditionNote;
 
     public Item(int id, String name, String category, int totalQuantity) {
+        this(id, name, category, totalQuantity, totalQuantity, Condition.GOOD, "");
+    }
+
+    public Item(
+            int id,
+            String name,
+            String category,
+            int totalQuantity,
+            int availableQuantity,
+            Condition condition,
+            String conditionNote
+    ) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Item name is required.");
+        }
+        if (category == null || category.isBlank()) {
+            throw new IllegalArgumentException("Item category is required.");
+        }
         if (totalQuantity < 1) {
-            throw new IllegalArgumentException("Quantity must be at least 1.");
+            throw new IllegalArgumentException("Total quantity must be at least 1.");
         }
         this.id = id;
-        this.name = name;
-        this.category = category;
+        this.name = name.trim();
+        this.category = category.trim();
         this.totalQuantity = totalQuantity;
-        this.availableQuantity = totalQuantity;
+        this.condition = condition == null ? Condition.GOOD : condition;
+        this.conditionNote = conditionNote == null ? "" : conditionNote.trim();
+        setAvailableQuantity(availableQuantity);
     }
 
     public int getId() {
@@ -43,46 +89,78 @@ public class Item {
         return availableQuantity;
     }
 
-    public int getBorrowedQuantity() {
-        return totalQuantity - availableQuantity;
+    public Condition getCondition() {
+        return condition;
     }
 
-    public Status getStatus() {
-        return availableQuantity > 0 ? Status.AVAILABLE : Status.OUT_OF_STOCK;
+    public String getConditionLabel() {
+        return condition == null ? Condition.GOOD.getLabel() : condition.getLabel();
+    }
+
+    public String getConditionNote() {
+        return conditionNote;
+    }
+
+    public String getConditionNoteDisplay() {
+        return (conditionNote == null || conditionNote.isBlank()) ? "-" : conditionNote.trim();
+    }
+
+    public void setCondition(Condition condition, String conditionNote) {
+        this.condition = condition == null ? Condition.GOOD : condition;
+        this.conditionNote = conditionNote == null ? "" : conditionNote.trim();
+        if (!this.condition.name().equals("GOOD") && this.availableQuantity > 0) {
+            this.availableQuantity = 0;
+        }
+    }
+
+    public void setAvailableQuantity(int availableQuantity) {
+        int maxAllowed = getMaxBorrowableQuantity();
+        if (availableQuantity < 0 || availableQuantity > maxAllowed) {
+            throw new IllegalArgumentException(
+                    "Available quantity must be between 0 and " + maxAllowed + " for condition " + getConditionLabel() + "."
+            );
+        }
+        this.availableQuantity = availableQuantity;
+    }
+
+    public int getMaxBorrowableQuantity() {
+        return condition == Condition.GOOD ? totalQuantity : 0;
     }
 
     public boolean isAvailable() {
-        return availableQuantity > 0;
+        return condition == Condition.GOOD && availableQuantity > 0;
     }
 
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public void setCategory(String category) {
-        this.category = category;
-    }
-
-    public void setTotalQuantity(int newTotal) {
-        int borrowed = getBorrowedQuantity();
-        if (newTotal < borrowed) {
-            throw new IllegalStateException("Total quantity cannot be less than currently borrowed (" + borrowed + ").");
+    public String getStatus() {
+        if (condition == Condition.DAMAGED) {
+            return "DAMAGED";
         }
-        this.totalQuantity = newTotal;
-        this.availableQuantity = newTotal - borrowed;
+        if (condition == Condition.NEEDS_CHECK) {
+            return "NEEDS CHECK";
+        }
+        return availableQuantity > 0 ? "AVAILABLE" : "UNAVAILABLE";
     }
 
     public void decrementAvailable(int qty) {
-        if (qty < 1 || qty > availableQuantity) {
+        if (qty < 1) {
+            throw new IllegalArgumentException("Quantity must be at least 1.");
+        }
+        if (condition != Condition.GOOD) {
+            throw new IllegalStateException(
+                    "Item is marked '" + getConditionLabel() + "' and cannot be handed out as healthy stock."
+            );
+        }
+        if (qty > availableQuantity) {
             throw new IllegalStateException("Not enough available stock.");
         }
         availableQuantity -= qty;
     }
 
     public void incrementAvailable(int qty) {
-        if (qty < 1 || availableQuantity + qty > totalQuantity) {
-            throw new IllegalStateException("Returned quantity exceeds total stock.");
+        if (qty < 1) {
+            throw new IllegalArgumentException("Quantity must be at least 1.");
         }
-        availableQuantity += qty;
+        int maxAllowed = getMaxBorrowableQuantity();
+        availableQuantity = Math.min(maxAllowed, availableQuantity + qty);
     }
 }

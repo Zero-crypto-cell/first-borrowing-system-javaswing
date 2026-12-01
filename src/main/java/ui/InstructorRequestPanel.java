@@ -5,10 +5,23 @@ import model.Item;
 import service.BorrowingSystem;
 
 import javax.swing.*;
+import javax.swing.event.ChangeEvent;
+import javax.swing.event.ChangeListener;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellRenderer;
+import javax.swing.table.TableColumnModel;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DocumentFilter;
 import java.awt.*;
 import java.awt.event.ActionListener;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,6 +29,7 @@ import java.util.Set;
 
 public class InstructorRequestPanel extends JPanel {
     private final BorrowingSystem system;
+    private final List<BorrowRequest> displayedHistory = new ArrayList<>();
     private JTable itemsTable;
     private JTable historyTable;
     private JTextField searchField;
@@ -27,7 +41,12 @@ public class InstructorRequestPanel extends JPanel {
     private JLabel selectedStockHint;
     private JLabel feedbackBanner;
     private JTextField instructorNameField;
-    private JSpinner qtySpinner;
+    private JTextField roomLabField;
+    private JTextField qtyField;
+    private JButton minusBtn;
+    private JButton plusBtn;
+    private JButton submitBtn;
+    private boolean updatingQtyField = false;
 
     public InstructorRequestPanel(BorrowingSystem system) {
         super(new BorderLayout(16, 16));
@@ -35,6 +54,11 @@ public class InstructorRequestPanel extends JPanel {
         setBackground(UiStyles.APP_BG);
         setBorder(BorderFactory.createEmptyBorder(16, 18, 18, 18));
         buildUI();
+        installLifecycleRefreshListeners();
+        refreshAll();
+    }
+
+    public void refreshAll() {
         refreshItems();
         refreshHistory();
     }
@@ -89,9 +113,64 @@ public class InstructorRequestPanel extends JPanel {
             }
         }
 
+        displayedHistory.clear();
+        displayedHistory.addAll(filtered);
         UiStyles.fillTable(historyTable, toHistoryRows(filtered));
         if (historyCountBadge != null) {
             historyCountBadge.setText(filtered.size() + " record(s)");
+        }
+    }
+
+    private void installLifecycleRefreshListeners() {
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(ComponentEvent e) {
+                refreshAll();
+            }
+        });
+
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+                refreshAll();
+            }
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.PARENT_CHANGED) != 0) {
+                attachTabListeners(this);
+            }
+        });
+    }
+
+    private void attachTabListeners(Component start) {
+        Container current = start.getParent();
+        while (current != null) {
+            if (current instanceof JTabbedPane pane) {
+                boolean alreadyAttached = false;
+                for (ChangeListener cl : pane.getChangeListeners()) {
+                    if (cl instanceof PanelTabRefreshListener) {
+                        alreadyAttached = true;
+                        break;
+                    }
+                }
+                if (!alreadyAttached) {
+                    pane.addChangeListener(new PanelTabRefreshListener(pane));
+                }
+            }
+            current = current.getParent();
+        }
+    }
+
+    private final class PanelTabRefreshListener implements ChangeListener {
+        private final JTabbedPane pane;
+
+        PanelTabRefreshListener(JTabbedPane pane) {
+            this.pane = pane;
+        }
+
+        @Override
+        public void stateChanged(ChangeEvent e) {
+            Component selected = pane.getSelectedComponent();
+            if (selected == InstructorRequestPanel.this || SwingUtilities.isDescendingFrom(InstructorRequestPanel.this, selected)) {
+                refreshAll();
+            }
         }
     }
 
@@ -255,7 +334,7 @@ public class InstructorRequestPanel extends JPanel {
         header.add(left, BorderLayout.WEST);
         header.add(right, BorderLayout.EAST);
 
-        historyTable = UiStyles.createRequestsLogTable();
+        historyTable = createHistoryLogTable();
         JScrollPane scrollPane = new JScrollPane(historyTable);
         scrollPane.getViewport().setBackground(UiStyles.CARD_BG);
         scrollPane.setBorder(BorderFactory.createLineBorder(UiStyles.BORDER_SUBTLE, 1, true));
@@ -263,6 +342,125 @@ public class InstructorRequestPanel extends JPanel {
         card.add(header, BorderLayout.NORTH);
         card.add(scrollPane, BorderLayout.CENTER);
         return card;
+    }
+
+    private JTable createHistoryLogTable() {
+        String[] cols = {"#", "Borrower", "Item", "Qty", "Room / Lab", "Expected Return", "Admin Note", "Status"};
+        DefaultTableModel model = new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        JTable table = new JTable(model) {
+            @Override
+            public String getToolTipText(MouseEvent event) {
+                int row = rowAtPoint(event.getPoint());
+                if (row >= 0 && row < displayedHistory.size()) {
+                    return displayedHistory.get(row).getDueTooltip();
+                }
+                return super.getToolTipText(event);
+            }
+
+            @Override
+            public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
+                Component comp = super.prepareRenderer(renderer, row, column);
+                boolean selected = isRowSelected(row);
+                BorrowRequest req = (row >= 0 && row < displayedHistory.size())
+                        ? displayedHistory.get(row)
+                        : null;
+                boolean overdue = req != null && req.isOverdue();
+                boolean dueToday = req != null && req.isDueToday();
+
+                if (!selected) {
+                    if (overdue) {
+                        comp.setBackground(UiStyles.ERROR_BG);
+                        comp.setForeground(UiStyles.TEXT_PRIMARY);
+                    } else if (dueToday) {
+                        comp.setBackground(UiStyles.WARN_BG);
+                        comp.setForeground(UiStyles.TEXT_PRIMARY);
+                    } else {
+                        comp.setBackground(row % 2 == 0 ? UiStyles.CARD_BG : UiStyles.ROW_ALT);
+                        comp.setForeground(UiStyles.TEXT_PRIMARY);
+                    }
+                } else {
+                    comp.setBackground(UiStyles.ROW_SELECTED);
+                    comp.setForeground(UiStyles.TEXT_PRIMARY);
+                }
+
+                if (column == 5 && !selected) {
+                    if (overdue) {
+                        comp.setForeground(UiStyles.ERROR_FG);
+                    } else if (dueToday) {
+                        comp.setForeground(UiStyles.WARN_FG);
+                    }
+                }
+
+                if (column == 7 && !selected) {
+                    String status = String.valueOf(getValueAt(row, column));
+                    if (overdue) {
+                        comp.setForeground(UiStyles.ERROR_FG);
+                    } else if ("APPROVED".equalsIgnoreCase(status) || "RETURNED".equalsIgnoreCase(status)) {
+                        comp.setForeground(UiStyles.SUCCESS_FG);
+                    } else if ("PENDING".equalsIgnoreCase(status) || dueToday) {
+                        comp.setForeground(UiStyles.WARN_FG);
+                    } else if ("REJECTED".equalsIgnoreCase(status)) {
+                        comp.setForeground(UiStyles.ERROR_FG);
+                    }
+                }
+                return comp;
+            }
+        };
+
+        table.setFont(UiStyles.FONT_TABLE);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setRowHeight(28);
+        table.setIntercellSpacing(new Dimension(8, 2));
+        table.setShowHorizontalLines(true);
+        table.setShowVerticalLines(false);
+        table.setGridColor(new Color(226, 232, 240));
+        table.setFillsViewportHeight(true);
+        table.getTableHeader().setFont(UiStyles.FONT_BOLD);
+        table.getTableHeader().setBackground(UiStyles.TABLE_HEADER_BG);
+        table.getTableHeader().setForeground(UiStyles.TEXT_SECONDARY);
+        table.getTableHeader().setReorderingAllowed(false);
+        table.getTableHeader().setPreferredSize(new Dimension(0, 30));
+
+        DefaultTableCellRenderer centerRenderer = new DefaultTableCellRenderer();
+        centerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
+
+        DefaultTableCellRenderer leftRenderer = new DefaultTableCellRenderer();
+        leftRenderer.setHorizontalAlignment(SwingConstants.LEFT);
+
+        TableColumnModel cm = table.getColumnModel();
+        cm.getColumn(0).setPreferredWidth(40);
+        cm.getColumn(0).setMaxWidth(50);
+        cm.getColumn(0).setCellRenderer(centerRenderer);
+
+        cm.getColumn(1).setPreferredWidth(115);
+        cm.getColumn(1).setCellRenderer(leftRenderer);
+
+        cm.getColumn(2).setPreferredWidth(135);
+        cm.getColumn(2).setCellRenderer(leftRenderer);
+
+        cm.getColumn(3).setPreferredWidth(42);
+        cm.getColumn(3).setMaxWidth(55);
+        cm.getColumn(3).setCellRenderer(centerRenderer);
+
+        cm.getColumn(4).setPreferredWidth(80);
+        cm.getColumn(4).setCellRenderer(centerRenderer);
+
+        cm.getColumn(5).setPreferredWidth(145);
+        cm.getColumn(5).setCellRenderer(centerRenderer);
+
+        cm.getColumn(6).setPreferredWidth(140);
+        cm.getColumn(6).setCellRenderer(leftRenderer);
+
+        cm.getColumn(7).setPreferredWidth(85);
+        cm.getColumn(7).setCellRenderer(centerRenderer);
+
+        return table;
     }
 
     private JPanel buildRequestCard() {
@@ -296,14 +494,45 @@ public class InstructorRequestPanel extends JPanel {
 
         instructorNameField = new JTextField(16);
         UiStyles.styleInput(instructorNameField);
+        instructorNameField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                clearWarningBannerIfValid();
+            }
 
-        qtySpinner = new JSpinner(new SpinnerNumberModel(1, 1, 999, 1));
-        qtySpinner.setFont(UiStyles.FONT_LABEL);
-        JComponent editor = qtySpinner.getEditor();
-        if (editor instanceof JSpinner.DefaultEditor spinnerEditor) {
-            spinnerEditor.getTextField().setColumns(5);
-            UiStyles.styleInput(spinnerEditor.getTextField());
-        }
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                clearWarningBannerIfValid();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                clearWarningBannerIfValid();
+            }
+        });
+
+        roomLabField = new JTextField(16);
+        UiStyles.styleInput(roomLabField);
+        roomLabField.setToolTipText("Optional: Room or lab location (e.g., LB402, CIT-U Lab)");
+
+        qtyField = new JTextField("1", 5);
+        UiStyles.styleInput(qtyField);
+        qtyField.setHorizontalAlignment(SwingConstants.CENTER);
+        installQuantityTypingFilter(qtyField);
+
+        minusBtn = new JButton("-");
+        UiStyles.styleSecondaryButton(minusBtn);
+        minusBtn.addActionListener(e -> stepQuantity(-1));
+
+        plusBtn = new JButton("+");
+        UiStyles.styleSecondaryButton(plusBtn);
+        plusBtn.addActionListener(e -> stepQuantity(1));
+
+        JPanel qtyControl = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        qtyControl.setBackground(UiStyles.CARD_BG);
+        qtyControl.add(minusBtn);
+        qtyControl.add(qtyField);
+        qtyControl.add(plusBtn);
 
         JLabel adminAuthorityNote = new JLabel("Expected return date is set by the admin.");
         adminAuthorityNote.setFont(UiStyles.FONT_SMALL);
@@ -315,11 +544,16 @@ public class InstructorRequestPanel extends JPanel {
         formGrid.add(instructorNameField, c);
 
         c.gridx = 0; c.gridy = 1; c.fill = GridBagConstraints.NONE; c.weightx = 0;
+        formGrid.add(fieldLabel("Room / Lab"), c);
+        c.gridx = 1; c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1.0;
+        formGrid.add(roomLabField, c);
+
+        c.gridx = 0; c.gridy = 2; c.fill = GridBagConstraints.NONE; c.weightx = 0;
         formGrid.add(fieldLabel("Quantity"), c);
         c.gridx = 1; c.fill = GridBagConstraints.NONE; c.weightx = 0;
-        formGrid.add(qtySpinner, c);
+        formGrid.add(qtyControl, c);
 
-        c.gridx = 0; c.gridy = 2; c.gridwidth = 2; c.fill = GridBagConstraints.HORIZONTAL;
+        c.gridx = 0; c.gridy = 3; c.gridwidth = 2; c.fill = GridBagConstraints.HORIZONTAL;
         c.insets = new Insets(8, 4, 4, 4);
         formGrid.add(adminAuthorityNote, c);
 
@@ -333,7 +567,7 @@ public class InstructorRequestPanel extends JPanel {
         feedbackBanner.setForeground(UiStyles.TEXT_MUTED);
         feedbackBanner.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
 
-        JButton submitBtn = new JButton("Submit Borrow Request");
+        submitBtn = new JButton("Submit Borrow Request");
         UiStyles.stylePrimaryButton(submitBtn);
         submitBtn.addActionListener(e -> submitRequest());
 
@@ -355,11 +589,172 @@ public class InstructorRequestPanel extends JPanel {
         return card;
     }
 
+    private void clearWarningBannerIfValid() {
+        if (feedbackBanner == null || instructorNameField == null) {
+            return;
+        }
+        String name = instructorNameField.getText().trim();
+        if (!name.isEmpty() && UiStyles.WARN_BG.equals(feedbackBanner.getBackground())) {
+            resetFeedbackBanner();
+        }
+    }
+
+    private void resetFeedbackBanner() {
+        if (feedbackBanner == null) {
+            return;
+        }
+        feedbackBanner.setText(" ");
+        feedbackBanner.setBackground(UiStyles.CARD_BG);
+        feedbackBanner.setForeground(UiStyles.TEXT_MUTED);
+    }
+
+    private void installQuantityTypingFilter(JTextField textField) {
+        if (!(textField.getDocument() instanceof AbstractDocument doc)) {
+            return;
+        }
+        doc.setDocumentFilter(new DocumentFilter() {
+            @Override
+            public void insertString(FilterBypass fb, int offset, String string, AttributeSet attr)
+                    throws BadLocationException {
+                if (updatingQtyField || string == null) {
+                    super.insertString(fb, offset, string, attr);
+                    return;
+                }
+                String current = fb.getDocument().getText(0, fb.getDocument().getLength());
+                String next = new StringBuilder(current).insert(offset, string).toString();
+                if (isAllowedCandidate(next)) {
+                    super.insertString(fb, offset, string, attr);
+                }
+            }
+
+            @Override
+            public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs)
+                    throws BadLocationException {
+                if (updatingQtyField) {
+                    super.replace(fb, offset, length, text, attrs);
+                    return;
+                }
+                String replacement = text == null ? "" : text;
+                String current = fb.getDocument().getText(0, fb.getDocument().getLength());
+                String next = new StringBuilder(current).replace(offset, offset + length, replacement).toString();
+                if (isAllowedCandidate(next)) {
+                    super.replace(fb, offset, length, text, attrs);
+                }
+            }
+
+            @Override
+            public void remove(FilterBypass fb, int offset, int length) throws BadLocationException {
+                if (updatingQtyField) {
+                    super.remove(fb, offset, length);
+                    return;
+                }
+                String current = fb.getDocument().getText(0, fb.getDocument().getLength());
+                String next = new StringBuilder(current).delete(offset, offset + length).toString();
+                if (next.isEmpty() || isAllowedCandidate(next)) {
+                    super.remove(fb, offset, length);
+                }
+            }
+
+            private boolean isAllowedCandidate(String candidate) {
+                int avail = getSelectedAvailableQuantity();
+                if (avail <= 0) {
+                    setFeedback(
+                            "Warning: No units available for this item.",
+                            UiStyles.WARN_BG,
+                            UiStyles.WARN_FG
+                    );
+                    return false;
+                }
+                if (candidate.isEmpty()) {
+                    return true;
+                }
+                if (!candidate.matches("\\d+")) {
+                    setFeedback(
+                            "Warning: Enter numbers only (max " + avail + ").",
+                            UiStyles.WARN_BG,
+                            UiStyles.WARN_FG
+                    );
+                    return false;
+                }
+                try {
+                    long value = Long.parseLong(candidate);
+                    if (value > avail) {
+                        setFeedback(
+                                "Warning: Quantity cannot exceed available stock (" + avail + ").",
+                                UiStyles.WARN_BG,
+                                UiStyles.WARN_FG
+                        );
+                        return false;
+                    }
+                    if (UiStyles.WARN_BG.equals(feedbackBanner.getBackground())) {
+                        resetFeedbackBanner();
+                    }
+                    return true;
+                } catch (NumberFormatException ex) {
+                    setFeedback(
+                            "Warning: Quantity cannot exceed available stock (" + avail + ").",
+                            UiStyles.WARN_BG,
+                            UiStyles.WARN_FG
+                    );
+                    return false;
+                }
+            }
+        });
+    }
+
+    private void stepQuantity(int delta) {
+        int avail = getSelectedAvailableQuantity();
+        if (avail <= 0) {
+            return;
+        }
+        int current = parseCurrentQuantity(1);
+        int next = Math.max(1, Math.min(avail, current + delta));
+        if (current + delta > avail) {
+            setFeedback(
+                    "Warning: Quantity cannot exceed available stock (" + avail + ").",
+                    UiStyles.WARN_BG,
+                    UiStyles.WARN_FG
+            );
+        } else if (UiStyles.WARN_BG.equals(feedbackBanner.getBackground())) {
+            resetFeedbackBanner();
+        }
+        setQuantityText(String.valueOf(next));
+    }
+
+    private int parseCurrentQuantity(int fallback) {
+        String raw = qtyField.getText().trim();
+        if (raw.isEmpty()) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private void setQuantityText(String text) {
+        updatingQtyField = true;
+        try {
+            qtyField.setText(text);
+        } finally {
+            updatingQtyField = false;
+        }
+    }
+
     private JLabel fieldLabel(String text) {
         JLabel lbl = new JLabel(text);
         lbl.setFont(UiStyles.FONT_BOLD);
         lbl.setForeground(UiStyles.TEXT_SECONDARY);
         return lbl;
+    }
+
+    private int getSelectedAvailableQuantity() {
+        int row = itemsTable.getSelectedRow();
+        if (row < 0) {
+            return 0;
+        }
+        return Integer.parseInt(String.valueOf(itemsTable.getValueAt(row, 3)));
     }
 
     private void syncSelectionDetails() {
@@ -368,8 +763,14 @@ public class InstructorRequestPanel extends JPanel {
             selectedItemTitle.setText("No item selected");
             selectedStockHint.setText("Select an item from the catalog to borrow.");
             selectedStockHint.setForeground(UiStyles.TEXT_MUTED);
+            setQuantityText("0");
+            qtyField.setEnabled(false);
+            minusBtn.setEnabled(false);
+            plusBtn.setEnabled(false);
+            submitBtn.setEnabled(false);
             return;
         }
+
         Object id = itemsTable.getValueAt(row, 0);
         Object name = itemsTable.getValueAt(row, 1);
         Object category = itemsTable.getValueAt(row, 2);
@@ -377,12 +778,37 @@ public class InstructorRequestPanel extends JPanel {
 
         selectedItemTitle.setText("#" + id + "  " + name);
         selectedStockHint.setText(category + "  •  " + avail + " unit(s) available");
-        selectedStockHint.setForeground(UiStyles.SUCCESS_FG);
+        selectedStockHint.setForeground(avail > 0 ? UiStyles.SUCCESS_FG : UiStyles.ERROR_FG);
 
-        SpinnerNumberModel model = (SpinnerNumberModel) qtySpinner.getModel();
-        model.setMaximum(Math.max(1, avail));
-        if ((Integer) qtySpinner.getValue() > Math.max(1, avail)) {
-            qtySpinner.setValue(1);
+        if (avail <= 0) {
+            setQuantityText("0");
+            qtyField.setEnabled(false);
+            minusBtn.setEnabled(false);
+            plusBtn.setEnabled(false);
+            submitBtn.setEnabled(false);
+            setFeedback(
+                    "Warning: No units available for this item.",
+                    UiStyles.WARN_BG,
+                    UiStyles.WARN_FG
+            );
+            return;
+        }
+
+        qtyField.setEnabled(true);
+        minusBtn.setEnabled(true);
+        plusBtn.setEnabled(true);
+        submitBtn.setEnabled(true);
+
+        int current = parseCurrentQuantity(1);
+        if (current < 1) {
+            setQuantityText("1");
+        } else if (current > avail) {
+            setQuantityText(String.valueOf(avail));
+            setFeedback(
+                    "Warning: Quantity adjusted to available stock (" + avail + ").",
+                    UiStyles.WARN_BG,
+                    UiStyles.WARN_FG
+            );
         }
     }
 
@@ -393,28 +819,73 @@ public class InstructorRequestPanel extends JPanel {
     }
 
     private void submitRequest() {
+        String trimmedName = instructorNameField.getText().trim();
+        instructorNameField.setText(trimmedName);
+
+        if (trimmedName.isEmpty()) {
+            setFeedback(
+                    "Warning: Instructor name is required before submitting a request.",
+                    UiStyles.WARN_BG,
+                    UiStyles.WARN_FG
+            );
+            instructorNameField.requestFocusInWindow();
+            return;
+        }
+
         int selectedRow = itemsTable.getSelectedRow();
         if (selectedRow < 0) {
             setFeedback("Please select an item from the catalog first.", UiStyles.WARN_BG, UiStyles.WARN_FG);
             return;
         }
+
+        int avail = getSelectedAvailableQuantity();
+        if (avail <= 0) {
+            setFeedback("Warning: No units available for this item.", UiStyles.WARN_BG, UiStyles.WARN_FG);
+            return;
+        }
+
+        String rawQty = qtyField.getText().trim();
+        if (rawQty.isEmpty()) {
+            setFeedback("Please enter a quantity between 1 and " + avail + ".", UiStyles.WARN_BG, UiStyles.WARN_FG);
+            return;
+        }
+
+        int requested = parseCurrentQuantity(-1);
+        if (requested < 1) {
+            setFeedback("Quantity must be at least 1.", UiStyles.WARN_BG, UiStyles.WARN_FG);
+            return;
+        }
+        if (requested > avail) {
+            setQuantityText(String.valueOf(avail));
+            setFeedback(
+                    "Warning: Quantity cannot exceed available stock (" + avail + ").",
+                    UiStyles.WARN_BG,
+                    UiStyles.WARN_FG
+            );
+            return;
+        }
+
         int itemId = (Integer) itemsTable.getValueAt(selectedRow, 0);
+        String roomLab = roomLabField.getText().trim();
 
         try {
             BorrowRequest req = system.requestBorrow(
-                    instructorNameField.getText(),
+                    trimmedName,
                     itemId,
-                    (Integer) qtySpinner.getValue()
+                    requested,
+                    roomLab
             );
+            String locSuffix = roomLab.isEmpty() ? "" : " for " + roomLab;
             setFeedback(
-                    "Submitted Request #" + req.getId() + " for " + req.getBorrower().getFullName() + " (PENDING).",
+                    "Submitted Request #" + req.getId() + " for " + req.getBorrower().getFullName()
+                            + locSuffix + " (PENDING).",
                     UiStyles.SUCCESS_BG,
                     UiStyles.SUCCESS_FG
             );
             instructorNameField.setText("");
-            qtySpinner.setValue(1);
-            refreshItems();
-            refreshHistory();
+            roomLabField.setText("");
+            setQuantityText("1");
+            refreshAll();
         } catch (IllegalArgumentException | IllegalStateException ex) {
             setFeedback(ex.getMessage(), UiStyles.ERROR_BG, UiStyles.ERROR_FG);
         }
@@ -443,7 +914,9 @@ public class InstructorRequestPanel extends JPanel {
                     req.getBorrower().getFullName(),
                     req.getItem().getName(),
                     req.getQuantity(),
-                    req.getDueDate() == null ? "-" : req.getDueDate().toString(),
+                    req.getRoomLabDisplay(),
+                    req.getDueIndicator(),
+                    req.getAdminNoteDisplay(),
                     req.getStatus().name()
             });
         }
