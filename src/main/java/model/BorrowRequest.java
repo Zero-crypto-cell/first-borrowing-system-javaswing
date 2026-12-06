@@ -17,6 +17,7 @@ public class BorrowRequest {
     private final int quantity;
     private final String roomLab;
     private final LocalDate requestDate;
+    private final LocalDate borrowDate;
     private LocalDate dueDate;
     private LocalDate returnDate;
     private String adminNote = "";
@@ -35,6 +36,19 @@ public class BorrowRequest {
             LocalDate requestDate,
             LocalDate dueDate
     ) {
+        this(id, borrower, item, quantity, roomLab, requestDate, requestDate, dueDate);
+    }
+
+    public BorrowRequest(
+            int id,
+            User borrower,
+            Item item,
+            int quantity,
+            String roomLab,
+            LocalDate requestDate,
+            LocalDate borrowDate,
+            LocalDate dueDate
+    ) {
         if (quantity < 1) {
             throw new IllegalArgumentException("Quantity must be at least 1.");
         }
@@ -44,6 +58,7 @@ public class BorrowRequest {
         this.quantity = quantity;
         this.roomLab = roomLab == null ? "" : roomLab.trim();
         this.requestDate = requestDate;
+        this.borrowDate = borrowDate == null ? requestDate : borrowDate;
         this.dueDate = dueDate;
     }
 
@@ -85,6 +100,10 @@ public class BorrowRequest {
 
     public LocalDate getRequestDate() {
         return requestDate;
+    }
+
+    public LocalDate getBorrowDate() {
+        return borrowDate;
     }
 
     public LocalDate getDueDate() {

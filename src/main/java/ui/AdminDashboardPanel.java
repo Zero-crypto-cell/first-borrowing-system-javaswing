@@ -6,19 +6,12 @@ import model.User;
 import service.BorrowingSystem;
 
 import javax.swing.*;
-import javax.swing.filechooser.FileNameExtensionFilter;
-import javax.swing.table.DefaultTableModel;
-import javax.swing.table.TableCellRenderer;
-import javax.swing.table.TableColumnModel;
 import java.awt.*;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
-import java.awt.event.MouseEvent;
-import java.io.BufferedWriter;
+import java.awt.geom.Path2D;
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -29,12 +22,19 @@ public class AdminDashboardPanel extends JPanel {
     private final BorrowingSystem system;
     private final User admin;
     private final Runnable onLogout;
+    private final Runnable onRequestStatusChange;
     private final List<Runnable> allRefreshers = new ArrayList<>();
-    private JTabbedPane adminTabs;
+    private final Timer liveRefreshTimer = new Timer(3000, event -> refreshAllTabs());
+    private JPanel adminTabs;
     private JLabel kpiAvailableValue;
     private JLabel kpiPendingValue;
     private JLabel kpiActiveValue;
     private JLabel kpiOverdueValue;
+    private JButton pendingTabButton;
+    private JButton borrowedTabButton;
+    private AdminOverviewChartsPanel overviewCharts;
+    private BorrowedRecordsPanel borrowedRecordsPanel;
+    private final List<BorrowRequest> borrowedCache = new ArrayList<>();
 
     private static class ItemFormData {
         final String name;
@@ -53,30 +53,72 @@ public class AdminDashboardPanel extends JPanel {
     }
 
     public AdminDashboardPanel(BorrowingSystem system, User admin, Runnable onLogout) {
+        this(system, admin, onLogout, () -> {
+        });
+    }
+
+    public AdminDashboardPanel(
+            BorrowingSystem system,
+            User admin,
+            Runnable onLogout,
+            Runnable onRequestStatusChange
+    ) {
         super(new BorderLayout(0, 12));
         this.system = system;
         this.admin = admin;
         this.onLogout = onLogout;
+        this.onRequestStatusChange = onRequestStatusChange;
         setBackground(UiStyles.APP_BG);
-        setBorder(BorderFactory.createEmptyBorder(14, 18, 18, 18));
+        setBorder(BorderFactory.createEmptyBorder(6, 8, 8, 8));
         buildUI();
         refreshAllTabs();
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentShown(ComponentEvent e) {
+                Window window = SwingUtilities.getWindowAncestor(AdminDashboardPanel.this);
+                if (window instanceof JFrame frame) {
+                    frame.setExtendedState(frame.getExtendedState() | JFrame.MAXIMIZED_BOTH);
+                }
                 refreshAllTabs();
+                liveRefreshTimer.start();
+            }
+
+            @Override
+            public void componentHidden(ComponentEvent e) {
+                liveRefreshTimer.stop();
             }
         });
     }
 
     public void refreshAllTabs() {
-        for (Runnable r : allRefreshers) {
-            r.run();
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::refreshAllTabs);
+            return;
         }
-        if (adminTabs != null && adminTabs.getSelectedIndex() >= 0 && adminTabs.getSelectedIndex() < allRefreshers.size()) {
-            allRefreshers.get(adminTabs.getSelectedIndex()).run();
+        for (Runnable refresh : allRefreshers) {
+            refresh.run();
         }
         refreshKpiStrip();
+    }
+
+    private void refreshAfterDataChange() {
+        refreshAllTabs();
+        onRequestStatusChange.run();
+    }
+
+    private void refreshBorrowedChart() {
+        borrowedCache.clear();
+        borrowedCache.addAll(system.getBorrowedRecords());
+        if (borrowedRecordsPanel != null) {
+            borrowedRecordsPanel.setRequests(borrowedCache);
+        }
+        if (overviewCharts != null) {
+            overviewCharts.setData(borrowedCache);
+        }
+        if (borrowedTabButton != null) {
+            borrowedTabButton.setText(tabLabel("Borrowed", borrowedCache.size()));
+            borrowedTabButton.setToolTipText(borrowedCache.size() + " active borrows");
+        }
     }
 
     private void refreshKpiStrip() {
@@ -92,42 +134,76 @@ public class AdminDashboardPanel extends JPanel {
     }
 
     private void buildUI() {
+        Color consoleNavy = new Color(11, 19, 43);
         JPanel top = new JPanel(new BorderLayout(12, 0));
-        top.setBackground(UiStyles.HEADER_NAVY);
+        top.setBackground(consoleNavy);
         top.setBorder(BorderFactory.createEmptyBorder(12, 18, 12, 18));
 
-        JLabel welcome = new JLabel("Welcome, " + admin.getFullName());
+        JLabel welcome = new JLabel("CCS Item Borrowing System");
         welcome.setFont(UiStyles.FONT_BANNER_TITLE);
         welcome.setForeground(Color.WHITE);
 
-        JLabel roleSub = new JLabel("Administrator Console  •  " + admin.getUsername());
-        roleSub.setFont(UiStyles.FONT_BANNER_SUB);
-        roleSub.setForeground(new Color(148, 163, 184));
+        JLabel subtitle = new JLabel("College of Computer Studies · Lab & Classroom Equipment");
+        subtitle.setFont(UiStyles.FONT_BANNER_SUB);
+        subtitle.setForeground(new Color(148, 163, 184));
 
-        JPanel left = new JPanel(new BorderLayout(0, 2));
-        left.setBackground(UiStyles.HEADER_NAVY);
-        left.add(welcome, BorderLayout.NORTH);
-        left.add(roleSub, BorderLayout.SOUTH);
+        JPanel text = new JPanel(new BorderLayout(0, 3));
+        text.setOpaque(false);
+        text.add(welcome, BorderLayout.NORTH);
+        text.add(subtitle, BorderLayout.SOUTH);
+
+        JPanel brand = new JPanel(new BorderLayout(13, 0));
+        brand.setOpaque(false);
+        brand.add(new ItemBorrowingGUI.MonitorBadge(), BorderLayout.WEST);
+        brand.add(text, BorderLayout.CENTER);
+
+        top.setOpaque(false);
+        top.setBorder(BorderFactory.createCompoundBorder(
+                UiStyles.roundedCardBorder(consoleNavy, consoleNavy, 12),
+                BorderFactory.createEmptyBorder(12, 18, 12, 18)
+        ));
 
         JButton logoutBtn = new JButton("Log out");
         UiStyles.styleSecondaryButton(logoutBtn);
+        logoutBtn.setPreferredSize(new Dimension(100, 40));
         logoutBtn.addActionListener(e -> {
             refreshAllTabs();
             onLogout.run();
         });
 
-        top.add(left, BorderLayout.WEST);
-        top.add(logoutBtn, BorderLayout.EAST);
+        JLabel portalTag = new JLabel("EQUIPMENT PORTAL");
+        portalTag.setFont(UiStyles.FONT_SMALL);
+        portalTag.setForeground(new Color(147, 197, 253));
+        portalTag.setToolTipText("Administrator · " + admin.getUsername());
 
-        JPanel northStack = new JPanel(new BorderLayout(0, 10));
+        JPanel headerActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
+        headerActions.setOpaque(false);
+        headerActions.add(portalTag);
+        headerActions.add(logoutBtn);
+
+        top.add(brand, BorderLayout.WEST);
+        top.add(headerActions, BorderLayout.EAST);
+
+        JPanel northStack = new JPanel(new GridBagLayout());
         northStack.setBackground(UiStyles.APP_BG);
-        northStack.add(top, BorderLayout.NORTH);
-        northStack.add(buildKpiStrip(), BorderLayout.SOUTH);
+        GridBagConstraints stackRow = new GridBagConstraints();
+        stackRow.gridx = 0;
+        stackRow.weightx = 1;
+        stackRow.fill = GridBagConstraints.HORIZONTAL;
+        stackRow.anchor = GridBagConstraints.FIRST_LINE_START;
+        stackRow.insets = new Insets(0, 0, 0, 0);
+        northStack.add(top, stackRow);
+
+        stackRow.gridy = 1;
+        stackRow.insets = new Insets(10, 0, 0, 0);
+        northStack.add(buildKpiStrip(), stackRow);
+
+        overviewCharts = new AdminOverviewChartsPanel();
+        overviewCharts.setMaximumSize(new Dimension(Integer.MAX_VALUE, 210));
+        stackRow.gridy = 2;
+        northStack.add(overviewCharts, stackRow);
 
         adminTabs = buildAdminTabs();
-        adminTabs.setFont(UiStyles.FONT_BOLD);
-        adminTabs.setBackground(UiStyles.APP_BG);
-        adminTabs.setForeground(UiStyles.TEXT_PRIMARY);
 
         add(northStack, BorderLayout.NORTH);
         add(adminTabs, BorderLayout.CENTER);
@@ -153,7 +229,7 @@ public class AdminDashboardPanel extends JPanel {
         JPanel card = new JPanel(new BorderLayout(0, 2));
         card.setBackground(UiStyles.CARD_BG);
         card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiStyles.BORDER_SUBTLE, 1, true),
+                UiStyles.roundedCardBorder(Color.WHITE, new Color(229, 231, 235), 12),
                 BorderFactory.createEmptyBorder(8, 12, 8, 12)
         ));
 
@@ -161,7 +237,7 @@ public class AdminDashboardPanel extends JPanel {
         title.setFont(UiStyles.FONT_SMALL);
         title.setForeground(UiStyles.TEXT_MUTED);
 
-        valueLabel.setFont(UiStyles.FONT_SECTION);
+        valueLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 28));
         valueLabel.setForeground(accentColor);
 
         card.add(title, BorderLayout.NORTH);
@@ -169,13 +245,19 @@ public class AdminDashboardPanel extends JPanel {
         return card;
     }
 
-    private JTabbedPane buildAdminTabs() {
-        JTabbedPane tabs = new JTabbedPane();
+    private JPanel buildAdminTabs() {
         allRefreshers.clear();
+        JPanel tabs = new JPanel(new BorderLayout(0, 8));
+        tabs.setOpaque(false);
+        JPanel tabBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        tabBar.setBackground(UiStyles.APP_BG);
+        tabBar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(229, 231, 235)));
+        JPanel tabCards = new JPanel(new CardLayout());
+        tabCards.setOpaque(false);
 
         List<Item> itemsCache = new ArrayList<>();
-        JTable itemsT = makeStyledTable(
-                new String[]{"ID", "Name", "Category", "Condition", "Item Notes", "Available", "Total", "Status"},
+        JTable itemsT = AdminTableSupport.makeStyledTable(
+                new String[]{"ID", "Name", "Category", "Condition", "Item Notes", "Available", "Total", "Status", "Actions"},
                 true,
                 null,
                 itemsCache
@@ -190,16 +272,8 @@ public class AdminDashboardPanel extends JPanel {
 
         JButton searchBtn = new JButton("Search");
         JButton addBtn = new JButton("Add Item");
-        JButton updBtn = new JButton("Update Item");
-        JButton delBtn = new JButton("Remove Item");
-        JButton seedSamplesBtn = new JButton("Restore Sample Items");
-        JButton demoResetBtn = new JButton("Clean Demo Reset");
         UiStyles.styleSecondaryButton(searchBtn);
         UiStyles.stylePrimaryButton(addBtn);
-        UiStyles.styleSecondaryButton(updBtn);
-        UiStyles.styleSecondaryButton(delBtn);
-        UiStyles.styleSecondaryButton(seedSamplesBtn);
-        UiStyles.styleSecondaryButton(demoResetBtn);
 
         Runnable refreshItems = () -> {
             String k = search.getText().trim().toLowerCase();
@@ -208,14 +282,17 @@ public class AdminDashboardPanel extends JPanel {
                 boolean match = i.getName().toLowerCase().contains(k)
                         || i.getCategory().toLowerCase().contains(k)
                         || i.getConditionLabel().toLowerCase().contains(k)
-                        || i.getConditionNoteDisplay().toLowerCase().contains(k);
-                if (match && (!onlyAvail.isSelected() || i.isAvailable())) {
+                        || i.getConditionNoteDisplay().toLowerCase().contains(k)
+                        || i.getAdminStatusLabel().toLowerCase().contains(k);
+                boolean availableForAdmin = i.isAvailable()
+                        && i.getAdminStatus() == Item.AdminStatus.AVAILABLE;
+                if (match && (!onlyAvail.isSelected() || availableForAdmin)) {
                     list.add(i);
                 }
             }
             itemsCache.clear();
             itemsCache.addAll(list);
-            fill(itemsT, itemRows(list));
+            AdminTableSupport.fill(itemsT, AdminTableSupport.itemRows(list));
             refreshKpiStrip();
         };
         allRefreshers.add(refreshItems);
@@ -223,379 +300,354 @@ public class AdminDashboardPanel extends JPanel {
         search.addActionListener(e -> refreshItems.run());
         onlyAvail.addActionListener(e -> refreshItems.run());
 
+        AdminActionMenu.install(itemsT, modelRow -> {
+            int id = tableRowId(itemsT, modelRow);
+            Item item = system.findItem(id);
+            JPopupMenu menu = new JPopupMenu();
+
+            JMenuItem update = new JMenuItem("Update Item");
+            update.addActionListener(e -> updateItem(id));
+            menu.add(update);
+
+            JMenuItem remove = new JMenuItem("Remove Item");
+            remove.addActionListener(e -> {
+                int confirm = JOptionPane.showConfirmDialog(
+                        this,
+                        "Remove \"" + item.getName() + "\"?\nItems with active borrows or pending requests cannot be removed.",
+                        "Confirm Remove Item",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.WARNING_MESSAGE
+                );
+                if (confirm == JOptionPane.YES_OPTION) {
+                    attempt(() -> {
+                        system.removeItem(id);
+                        refreshAfterDataChange();
+                    });
+                }
+            });
+            menu.add(remove);
+
+            JMenu statusMenu = new JMenu("Set Status");
+            JMenuItem available = new JMenuItem(
+                    (item.getAdminStatus() == Item.AdminStatus.AVAILABLE ? "✓ " : "  ") + "Available"
+            );
+            available.addActionListener(e -> setItemStatus(id, Item.AdminStatus.AVAILABLE));
+            JMenuItem underRepair = new JMenuItem(
+                    (item.getAdminStatus() == Item.AdminStatus.UNDER_REPAIR ? "✓ " : "  ") + "Under Repair"
+            );
+            underRepair.addActionListener(e -> setItemStatus(id, Item.AdminStatus.UNDER_REPAIR));
+            statusMenu.add(available);
+            statusMenu.add(underRepair);
+            menu.add(statusMenu);
+            return menu;
+        });
+
         addBtn.addActionListener(e -> {
             ItemFormData f = itemForm("Add Item", "", "", 1, Item.Condition.GOOD, "");
             if (f == null) return;
             attempt(() -> {
                 system.addItem(f.name, f.category, f.quantity, f.condition, f.note);
-                refreshItems.run();
+                refreshAfterDataChange();
             });
         });
 
-        updBtn.addActionListener(e -> {
-            int id = selectedId(itemsT);
-            if (id < 0) return;
-            attempt(() -> {
-                Item it = system.findItem(id);
-                ItemFormData f = itemForm(
-                        "Update Item",
-                        it.getName(),
-                        it.getCategory(),
-                        it.getTotalQuantity(),
-                        it.getCondition(),
-                        it.getConditionNote()
-                );
-                if (f == null) return;
-                system.updateItem(id, f.name, f.category, f.quantity, f.condition, f.note);
-                refreshItems.run();
-            });
-        });
+        JPanel itemsPanel = AdminTableSupport.tablePanel(itemsT,
+                AdminTableSupport.row("Search:", search, onlyAvail, searchBtn),
+                AdminTableSupport.actionRow(addBtn));
+        tabCards.add(itemsPanel, "Items");
 
-        delBtn.addActionListener(e -> {
-            int id = selectedId(itemsT);
-            if (id < 0) return;
-            int confirm = JOptionPane.showConfirmDialog(this, "Remove this item?", "Confirm", JOptionPane.YES_NO_OPTION);
-            if (confirm == JOptionPane.YES_OPTION) {
-                attempt(() -> {
-                    system.removeItem(id);
-                    refreshItems.run();
-                });
-            }
-        });
-
-        seedSamplesBtn.addActionListener(e -> attempt(() -> {
-            system.ensureDefaultAdminExists();
-            int added = system.seedSampleItemsIfEmpty();
-            refreshItems.run();
-            JOptionPane.showMessageDialog(
-                    this,
-                    added > 0
-                            ? "Restored " + added + " missing sample CCS item(s) and verified default admin (admin / admin123)."
-                            : "Default admin (admin / admin123) and sample CCS items are already present.",
-                    "Sample Seed Data",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
-        }));
-
-        demoResetBtn.addActionListener(e -> {
-            int confirm = JOptionPane.showConfirmDialog(
-                    this,
-                    "Reset all borrow requests and inventory back to the clean CCS demo state?\n"
-                            + "Default admin (admin / admin123) and sample items (HDMI Cable (2m), Arduino Uno R3 Kit, Logitech Presenter) will be restored.",
-                    "Confirm Clean Demo Reset",
-                    JOptionPane.YES_NO_OPTION,
-                    JOptionPane.WARNING_MESSAGE
-            );
-            if (confirm == JOptionPane.YES_OPTION) {
-                attempt(() -> {
-                    system.resetToCleanDemoState();
-                    refreshAllTabs();
-                    JOptionPane.showMessageDialog(
-                            this,
-                            "Demo state restored with default admin and sample CCS items.",
-                            "Demo Reset Complete",
-                            JOptionPane.INFORMATION_MESSAGE
-                    );
-                });
-            }
-        });
-
-        tabs.addTab(
-                "Items",
-                tablePanel(itemsT, row("Search:", search, onlyAvail, searchBtn), row(addBtn, updBtn, delBtn, seedSamplesBtn, demoResetBtn))
-        );
-
-        String[] reqCols = {"Req #", "Item", "Qty", "Borrower", "Room / Lab", "Requested", "Return Window", "Returned", "Admin Note", "Status"};
+        String[] reqCols = {
+                "Req #", "Item", "Qty", "Borrower", "Room / Lab", "Requested",
+                "Borrow Date", "Return Date", "Admin Note", "Status", "Actions"
+        };
         List<BorrowRequest> pendingCache = new ArrayList<>();
-        JTable reqT = makeStyledTable(reqCols, false, pendingCache, null);
-        JButton setDuePendingBtn = new JButton("Set Return Date");
-        JButton approveBtn = new JButton("Approve");
-        JButton rejectBtn = new JButton("Reject");
-        UiStyles.styleSecondaryButton(setDuePendingBtn);
-        UiStyles.stylePrimaryButton(approveBtn);
-        UiStyles.styleSecondaryButton(rejectBtn);
+        JTable reqT = AdminTableSupport.makeStyledTable(reqCols, false, pendingCache, null);
 
         Runnable refreshReq = () -> {
             pendingCache.clear();
             pendingCache.addAll(system.getPendingRequests());
-            fill(reqT, requestRows(pendingCache));
+            AdminTableSupport.fill(reqT, AdminTableSupport.requestRows(pendingCache));
+            if (pendingTabButton != null) {
+                pendingTabButton.setText(tabLabel("Pending", pendingCache.size()));
+                pendingTabButton.setToolTipText(pendingCache.size() + " pending requests");
+            }
             refreshKpiStrip();
         };
         allRefreshers.add(refreshReq);
 
-        setDuePendingBtn.addActionListener(e -> {
-            int id = selectedId(reqT);
-            if (id < 0) return;
-            attempt(() -> {
-                LocalDate initial = extractDueDate(reqT, reqT.getSelectedRow(), 6);
-                LocalDate picked = CalendarDatePicker.pickDate(this, initial, LocalDate.now());
+        AdminActionMenu.install(reqT, modelRow -> {
+            int id = tableRowId(reqT, modelRow);
+            JPopupMenu menu = new JPopupMenu();
+
+            JMenuItem setDate = new JMenuItem("Set Return Date");
+            setDate.addActionListener(e -> attempt(() -> {
+                BorrowRequest request = findRequest(system.getPendingRequests(), id);
+                LocalDate picked = pickReturnDate(request, "Set Return Date for Request #" + id);
                 if (picked != null) {
                     system.setDueDate(id, picked);
-                    refreshReq.run();
+                    refreshAfterDataChange();
                 }
-            });
-        });
+            }));
+            menu.add(setDate);
 
-        approveBtn.addActionListener(e -> {
-            int id = selectedId(reqT);
-            if (id < 0) return;
-            attempt(() -> {
-                LocalDate currentDue = extractExistingDueDate(reqT, reqT.getSelectedRow(), 6);
-                if (currentDue == null) {
-                    LocalDate picked = CalendarDatePicker.pickDate(this, LocalDate.now().plusDays(7), LocalDate.now());
-                    if (picked == null) return;
+            JMenuItem approve = new JMenuItem("Approve");
+            approve.addActionListener(e -> attempt(() -> {
+                BorrowRequest current = findRequest(system.getPendingRequests(), id);
+                if (current.getDueDate() == null) {
+                    LocalDate picked = pickReturnDate(current, "Set Return Date Before Approval");
+                    if (picked == null) {
+                        return;
+                    }
                     system.setDueDate(id, picked);
                 }
                 system.approve(id);
-                refreshReq.run();
-                refreshItems.run();
-            });
-        });
+                refreshAfterDataChange();
+            }));
+            menu.add(approve);
 
-        rejectBtn.addActionListener(e -> {
-            int id = selectedId(reqT);
-            if (id < 0) return;
-            String note = promptAdminNote(
-                    "Reject Request #" + id,
-                    "Rejection Reason / Admin Note (optional):",
-                    "e.g., Out of stock for lab exam"
-            );
-            if (note == null) return;
-            attempt(() -> {
-                system.reject(id, note);
-                refreshReq.run();
-                refreshItems.run();
+            JMenuItem reject = new JMenuItem("Reject");
+            reject.addActionListener(e -> {
+                String note = promptAdminNote(
+                        "Reject Request #" + id,
+                        "Rejection Reason / Admin Note (optional):",
+                        "e.g., Out of stock for lab exam"
+                );
+                if (note == null) {
+                    return;
+                }
+                attempt(() -> {
+                    system.reject(id, note);
+                    refreshAfterDataChange();
+                });
             });
+            menu.add(reject);
+            return menu;
         });
-        tabs.addTab("Pending Requests", tablePanel(reqT, null, row(setDuePendingBtn, approveBtn, rejectBtn)));
-
-        List<BorrowRequest> borrowedCache = new ArrayList<>();
-        JTable borrowedT = makeStyledTable(reqCols, false, borrowedCache, null);
-        JButton setDueBorrowedBtn = new JButton("Change Return Date");
-        JButton returnBtn = new JButton("Record Return");
-        UiStyles.styleSecondaryButton(setDueBorrowedBtn);
-        UiStyles.stylePrimaryButton(returnBtn);
+        JPanel pendingPanel = AdminTableSupport.tablePanel(reqT, null, null, createPendingEmptyState());
+        tabCards.add(pendingPanel, "Pending");
 
         Runnable refreshBorrowed = () -> {
-            borrowedCache.clear();
-            borrowedCache.addAll(system.getBorrowedRecords());
-            fill(borrowedT, requestRows(borrowedCache));
+            refreshBorrowedChart();
             refreshKpiStrip();
         };
         allRefreshers.add(refreshBorrowed);
 
-        setDueBorrowedBtn.addActionListener(e -> {
-            int id = selectedId(borrowedT);
-            if (id < 0) return;
-            attempt(() -> {
-                LocalDate initial = extractDueDate(borrowedT, borrowedT.getSelectedRow(), 6);
-                LocalDate picked = CalendarDatePicker.pickDate(this, initial, LocalDate.now());
-                if (picked != null) {
-                    system.setDueDate(id, picked);
-                    refreshBorrowed.run();
+        borrowedRecordsPanel = new BorrowedRecordsPanel(
+                this::recordReturn,
+                this::changeReturnDate,
+                this::exportCsv,
+                this::backupDatabase
+        );
+        JPanel borrowedPanel = new JPanel(new BorderLayout());
+        borrowedPanel.setOpaque(false);
+        borrowedPanel.add(borrowedRecordsPanel, BorderLayout.CENTER);
+        tabCards.add(borrowedPanel, "Borrowed");
+
+        JButton itemsTabButton = createTabButton("Items", true);
+        pendingTabButton = createTabButton(tabLabel("Pending", 0), false);
+        borrowedTabButton = createTabButton(tabLabel("Borrowed", 0), false);
+        tabBar.add(itemsTabButton);
+        tabBar.add(pendingTabButton);
+        tabBar.add(borrowedTabButton);
+
+        JButton[] tabButtons = {itemsTabButton, pendingTabButton, borrowedTabButton};
+        String[] tabNames = {"Items", "Pending", "Borrowed"};
+        for (int index = 0; index < tabButtons.length; index++) {
+            int selectedIndex = index;
+            tabButtons[index].addActionListener(event -> {
+                ((CardLayout) tabCards.getLayout()).show(tabCards, tabNames[selectedIndex]);
+                for (int buttonIndex = 0; buttonIndex < tabButtons.length; buttonIndex++) {
+                    styleTabButton(tabButtons[buttonIndex], buttonIndex == selectedIndex);
                 }
+                allRefreshers.get(selectedIndex).run();
+                refreshKpiStrip();
             });
-        });
-
-        returnBtn.addActionListener(e -> {
-            int id = selectedId(borrowedT);
-            if (id < 0) return;
-            String note = promptAdminNote(
-                    "Record Return for Request #" + id,
-                    "Return / Condition Note (optional):",
-                    "e.g., Cable tip slightly bent"
-            );
-            if (note == null) return;
-            attempt(() -> {
-                system.recordReturn(id, note);
-                refreshBorrowed.run();
-                refreshItems.run();
-            });
-        });
-        tabs.addTab("Borrowed Items", tablePanel(borrowedT, null, row(setDueBorrowedBtn, returnBtn)));
-
-        List<BorrowRequest> historyCache = new ArrayList<>();
-        JTable histT = makeStyledTable(reqCols, false, historyCache, null);
-        JButton exportCsvBtn = new JButton("Export CSV");
-        JButton backupDbBtn = new JButton("Backup DB");
-        JButton clearHistoryBtn = new JButton("Clear History");
-        UiStyles.stylePrimaryButton(exportCsvBtn);
-        UiStyles.styleSecondaryButton(backupDbBtn);
-        UiStyles.styleSecondaryButton(clearHistoryBtn);
-
-        Runnable refreshHist = () -> {
-            historyCache.clear();
-            historyCache.addAll(system.getHistory());
-            fill(histT, requestRows(historyCache));
-            refreshKpiStrip();
-        };
-        allRefreshers.add(refreshHist);
-
-        exportCsvBtn.addActionListener(e -> exportHistoryToCsv(historyCache));
-
-        backupDbBtn.addActionListener(e -> promptAndSaveBackup());
-
-        clearHistoryBtn.addActionListener(e -> {
-            Object[] options = {"Backup DB First & Clear", "Clear Without Backup", "Cancel"};
-            int choice = JOptionPane.showOptionDialog(
-                    this,
-                    "Clear all borrowers and request history? This will also reset healthy item stock to full.\n"
-                            + "Exporting a database backup first preserves past logs safely.",
-                    "Confirm Clear History",
-                    JOptionPane.YES_NO_CANCEL_OPTION,
-                    JOptionPane.WARNING_MESSAGE,
-                    null,
-                    options,
-                    options[0]
-            );
-            if (choice == JOptionPane.YES_OPTION) {
-                boolean backedUp = promptAndSaveBackup();
-                if (!backedUp) {
-                    return;
-                }
-                attempt(() -> {
-                    system.clearBorrowHistory();
-                    refreshAllTabs();
-                });
-            } else if (choice == JOptionPane.NO_OPTION) {
-                attempt(() -> {
-                    system.clearBorrowHistory();
-                    refreshAllTabs();
-                });
-            }
-        });
-        tabs.addTab("Borrowing History", tablePanel(histT, null, row(exportCsvBtn, backupDbBtn, clearHistoryBtn)));
-
-        tabs.addChangeListener(e -> {
-            int idx = tabs.getSelectedIndex();
-            if (idx >= 0 && idx < allRefreshers.size()) {
-                allRefreshers.get(idx).run();
-            }
-            refreshKpiStrip();
-        });
+        }
+        tabs.add(tabBar, BorderLayout.NORTH);
+        tabs.add(tabCards, BorderLayout.CENTER);
         return tabs;
     }
 
-    private void exportHistoryToCsv(List<BorrowRequest> records) {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("Export Borrowing History to CSV");
-        chooser.setSelectedFile(new File("ccs_borrowing_report_" + LocalDate.now() + ".csv"));
-        chooser.setFileFilter(new FileNameExtensionFilter("CSV Files (*.csv)", "csv"));
+    private JButton createTabButton(String title, boolean selected) {
+        JButton button = new JButton(title);
+        button.setFocusPainted(false);
+        button.setContentAreaFilled(false);
+        button.setOpaque(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setMargin(new Insets(10, 16, 8, 16));
+        styleTabButton(button, selected);
+        return button;
+    }
 
-        int res = chooser.showSaveDialog(this);
-        if (res != JFileChooser.APPROVE_OPTION || chooser.getSelectedFile() == null) {
+    private String tabLabel(String title, int count) {
+        return "<html>" + title + "&nbsp;<span style='background-color:#E5E7EB;color:#0F172A;padding:2px 5px;'>"
+                + count + "</span></html>";
+    }
+
+    private void styleTabButton(JButton button, boolean selected) {
+        button.setFont(selected ? UiStyles.FONT_BOLD : UiStyles.FONT_LABEL);
+        button.setForeground(selected ? UiStyles.ACCENT_BLUE_HOVER : UiStyles.TEXT_SECONDARY);
+        button.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 3, 0, selected ? UiStyles.ACCENT_BLUE : UiStyles.APP_BG),
+                BorderFactory.createEmptyBorder(8, 16, 7, 16)
+        ));
+    }
+
+    private JPanel createPendingEmptyState() {
+        JPanel empty = new JPanel(new GridBagLayout());
+        empty.setBackground(Color.WHITE);
+        empty.setBorder(BorderFactory.createEmptyBorder(18, 12, 18, 12));
+        JPanel content = new JPanel();
+        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+        content.setOpaque(false);
+        EmptyCheckIcon icon = new EmptyCheckIcon();
+        icon.setAlignmentX(Component.CENTER_ALIGNMENT);
+        icon.setMaximumSize(new Dimension(48, 48));
+        JLabel title = new JLabel("You're all caught up");
+        title.setFont(UiStyles.FONT_SECTION.deriveFont(Font.BOLD, 18f));
+        title.setForeground(UiStyles.TEXT_PRIMARY);
+        title.setAlignmentX(Component.CENTER_ALIGNMENT);
+        title.setHorizontalAlignment(SwingConstants.CENTER);
+        JLabel subtitle = new JLabel("No pending requests. New borrow requests will appear here.");
+        subtitle.setFont(UiStyles.FONT_SMALL);
+        subtitle.setForeground(UiStyles.TEXT_SECONDARY);
+        subtitle.setAlignmentX(Component.CENTER_ALIGNMENT);
+        subtitle.setHorizontalAlignment(SwingConstants.CENTER);
+        content.add(icon);
+        content.add(Box.createVerticalStrut(8));
+        content.add(title);
+        content.add(Box.createVerticalStrut(4));
+        content.add(subtitle);
+        empty.add(content, new GridBagConstraints());
+        return empty;
+    }
+
+    private void exportCsv() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Export Inventory and Borrowing Data");
+        chooser.setSelectedFile(new File("ccs_borrowing_export.csv"));
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("CSV files (*.csv)", "csv"));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
         }
 
-        File selected = chooser.getSelectedFile();
-        String fileName = selected.getName().toLowerCase().endsWith(".csv")
-                ? selected.getName()
-                : selected.getName() + ".csv";
-        Path target = selected.toPath().getParent() != null
-                ? selected.toPath().getParent().resolve(fileName)
-                : Path.of(fileName);
-
-        String[] headers = {
-                "Request #", "Item", "Category", "Quantity", "Borrower",
-                "Room / Lab", "Requested Date", "Due Date", "Return Date",
-                "Admin Note", "Status"
-        };
-
-        try (BufferedWriter writer = Files.newBufferedWriter(target, StandardCharsets.UTF_8)) {
-            writer.write('\uFEFF');
-            writer.write(joinCsvRow(headers));
-            writer.newLine();
-
-            for (BorrowRequest r : records) {
-                String[] rowVals = {
-                        String.valueOf(r.getId()),
-                        r.getItem().getName(),
-                        r.getItem().getCategory(),
-                        String.valueOf(r.getQuantity()),
-                        r.getBorrower().getFullName(),
-                        r.getRoomLabDisplay(),
-                        r.getRequestDate() == null ? "" : r.getRequestDate().toString(),
-                        r.getDueDate() == null ? "" : r.getDueDate().toString(),
-                        r.getReturnDate() == null ? "" : r.getReturnDate().toString(),
-                        r.getAdminNote(),
-                        r.getStatus().name()
-                };
-                writer.write(joinCsvRow(rowVals));
-                writer.newLine();
-            }
-
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Exported " + records.size() + " record(s) to:\n" + target.toAbsolutePath(),
-                    "CSV Export Complete",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
-        } catch (IOException ex) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Failed exporting CSV: " + ex.getMessage(),
-                    "Export Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+        Path destination = withExtension(chooser.getSelectedFile().toPath(), ".csv");
+        if (!confirmOverwrite(destination)) {
+            return;
         }
-    }
-
-    private static String joinCsvRow(String[] fields) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < fields.length; i++) {
-            if (i > 0) sb.append(',');
-            sb.append(escapeCsv(fields[i]));
-        }
-        return sb.toString();
-    }
-
-    private static String escapeCsv(String value) {
-        String safe = value == null ? "" : value;
-        boolean needsQuotes = safe.indexOf(',') >= 0
-                || safe.indexOf('"') >= 0
-                || safe.indexOf('\n') >= 0
-                || safe.indexOf('\r') >= 0;
-        String escaped = safe.replace("\"", "\"\"");
-        return needsQuotes ? "\"" + escaped + "\"" : escaped;
-    }
-
-    private boolean promptAndSaveBackup() {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("Save SQLite Database Backup");
-        chooser.setSelectedFile(new File("ccs_borrowing_backup_" + LocalDate.now() + ".db"));
-        chooser.setFileFilter(new FileNameExtensionFilter("SQLite Database (*.db)", "db"));
-
-        int res = chooser.showSaveDialog(this);
-        if (res != JFileChooser.APPROVE_OPTION || chooser.getSelectedFile() == null) {
-            return false;
-        }
-
-        File selected = chooser.getSelectedFile();
-        String fileName = selected.getName().toLowerCase().endsWith(".db")
-                ? selected.getName()
-                : selected.getName() + ".db";
-        Path target = selected.toPath().getParent() != null
-                ? selected.toPath().getParent().resolve(fileName)
-                : Path.of(fileName);
-
         try {
-            system.exportDatabaseSnapshot(target);
+            AdminDataExport.writeCsv(system, destination);
             JOptionPane.showMessageDialog(
                     this,
-                    "Database backup saved to:\n" + target.toAbsolutePath(),
-                    "Backup Saved",
+                    "CSV export saved to:\n" + destination.toAbsolutePath(),
+                    "Export Complete",
                     JOptionPane.INFORMATION_MESSAGE
             );
-            return true;
-        } catch (IllegalArgumentException | IllegalStateException ex) {
+        } catch (IOException | IllegalStateException ex) {
+            showActionError("CSV export failed: " + ex.getMessage());
+        }
+    }
+
+    private void backupDatabase() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Back Up SQLite Database");
+        chooser.setSelectedFile(new File("ccs_borrowing_backup.db"));
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(
+                "SQLite database files (*.db)", "db"
+        ));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        Path destination = withExtension(chooser.getSelectedFile().toPath(), ".db");
+        if (!confirmOverwrite(destination)) {
+            return;
+        }
+        try {
+            system.exportDatabaseSnapshot(destination);
             JOptionPane.showMessageDialog(
                     this,
-                    ex.getMessage(),
-                    "Backup Error",
-                    JOptionPane.ERROR_MESSAGE
+                    "Database backup saved to:\n" + destination.toAbsolutePath(),
+                    "Backup Complete",
+                    JOptionPane.INFORMATION_MESSAGE
             );
-            return false;
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            showActionError("Database backup failed: " + ex.getMessage());
         }
+    }
+
+    private boolean confirmOverwrite(Path destination) {
+        if (!destination.toFile().exists()) {
+            return true;
+        }
+        return JOptionPane.showConfirmDialog(
+                this,
+                "Replace the existing file \"" + destination.getFileName() + "\"?",
+                "Confirm Overwrite",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE
+        ) == JOptionPane.YES_OPTION;
+    }
+
+    private Path withExtension(Path path, String extension) {
+        String fileName = path.getFileName().toString();
+        if (fileName.toLowerCase(java.util.Locale.ROOT).endsWith(extension)) {
+            return path;
+        }
+        return path.resolveSibling(fileName + extension);
+    }
+
+    private void showActionError(String message) {
+        JOptionPane.showMessageDialog(this, message, "Error", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private BorrowRequest findRequest(List<BorrowRequest> requests, int id) {
+        return requests.stream()
+                .filter(request -> request.getId() == id)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Request #" + id + " is no longer available."));
+    }
+
+    private void changeReturnDate(int id) {
+        attempt(() -> {
+            BorrowRequest request = findRequest(system.getBorrowedRecords(), id);
+            LocalDate picked = pickReturnDate(request, "Change Return Date for Request #" + id);
+            if (picked != null) {
+                system.setDueDate(id, picked);
+                refreshAfterDataChange();
+            }
+        });
+    }
+
+    private void recordReturn(int id) {
+        JCheckBox brokenCheck = new JCheckBox("Item is broken");
+        brokenCheck.setFont(UiStyles.FONT_LABEL);
+        brokenCheck.setForeground(UiStyles.TEXT_PRIMARY);
+        brokenCheck.setBackground(UiStyles.CARD_BG);
+        JLabel hint = new JLabel("Leave unchecked if the item is in good condition.");
+        hint.setFont(UiStyles.FONT_SMALL);
+        hint.setForeground(UiStyles.TEXT_MUTED);
+
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.setBackground(UiStyles.CARD_BG);
+        panel.add(brokenCheck, BorderLayout.NORTH);
+        panel.add(hint, BorderLayout.SOUTH);
+
+        int result = JOptionPane.showConfirmDialog(
+                this,
+                panel,
+                "Record Return for Request #" + id,
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE
+        );
+        if (result != JOptionPane.OK_OPTION) {
+            return;
+        }
+        boolean broken = brokenCheck.isSelected();
+        attempt(() -> {
+            system.recordReturn(id, broken);
+            refreshAfterDataChange();
+        });
     }
 
     private String promptAdminNote(String dialogTitle, String promptText, String hintText) {
@@ -628,23 +680,46 @@ public class AdminDashboardPanel extends JPanel {
         return result == JOptionPane.OK_OPTION ? noteField.getText().trim() : null;
     }
 
-    private LocalDate extractExistingDueDate(JTable table, int row, int col) {
-        if (row < 0) return null;
-        Object val = table.getValueAt(row, col);
-        if (val == null) {
-            return null;
-        }
-        String raw = val.toString().trim();
-        if (raw.isEmpty() || "-".equals(raw)) {
-            return null;
-        }
-        String isoPart = raw.split("\\s+")[0];
-        return LocalDate.parse(isoPart);
+    private int tableRowId(JTable table, int modelRow) {
+        return ((Number) table.getModel().getValueAt(modelRow, 0)).intValue();
     }
 
-    private LocalDate extractDueDate(JTable table, int row, int col) {
-        LocalDate existing = extractExistingDueDate(table, row, col);
-        return existing != null ? existing : LocalDate.now().plusDays(7);
+    private void updateItem(int id) {
+        attempt(() -> {
+            Item item = system.findItem(id);
+            ItemFormData data = itemForm(
+                    "Update Item",
+                    item.getName(),
+                    item.getCategory(),
+                    item.getTotalQuantity(),
+                    item.getCondition(),
+                    item.getConditionNote()
+            );
+            if (data == null) {
+                return;
+            }
+            system.updateItem(id, data.name, data.category, data.quantity, data.condition, data.note);
+            refreshAfterDataChange();
+        });
+    }
+
+    private void setItemStatus(int id, Item.AdminStatus status) {
+        attempt(() -> {
+            system.setItemAdminStatus(id, status);
+            refreshAfterDataChange();
+        });
+    }
+
+    private LocalDate pickReturnDate(BorrowRequest request, String title) {
+        LocalDate minimum = request.getBorrowDate();
+        if (minimum == null || minimum.isBefore(LocalDate.now())) {
+            minimum = LocalDate.now();
+        }
+        LocalDate initial = request.getDueDate();
+        if (initial == null || initial.isBefore(minimum)) {
+            initial = minimum.plusDays(7);
+        }
+        return CalendarDatePicker.pickDate(this, initial, minimum, title);
     }
 
     private void attempt(Runnable action) {
@@ -708,207 +783,27 @@ public class AdminDashboardPanel extends JPanel {
         );
     }
 
-    private static JTable makeStyledTable(
-            String[] cols,
-            boolean isItemsTable,
-            List<BorrowRequest> backingRequests,
-            List<Item> backingItems
-    ) {
-        DefaultTableModel m = new DefaultTableModel(cols, 0) {
-            @Override
-            public boolean isCellEditable(int r, int c) {
-                return false;
-            }
-        };
-        JTable t = new JTable(m) {
-            @Override
-            public String getToolTipText(MouseEvent event) {
-                int row = rowAtPoint(event.getPoint());
-                if (backingRequests != null && row >= 0 && row < backingRequests.size()) {
-                    return backingRequests.get(row).getDueTooltip();
-                }
-                if (backingItems != null && row >= 0 && row < backingItems.size()) {
-                    Item it = backingItems.get(row);
-                    return "Condition: " + it.getConditionLabel() + " | Notes: " + it.getConditionNoteDisplay();
-                }
-                return super.getToolTipText(event);
-            }
-
-            @Override
-            public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
-                Component comp = super.prepareRenderer(renderer, row, column);
-                boolean selected = isRowSelected(row);
-                BorrowRequest req = (!isItemsTable && backingRequests != null && row >= 0 && row < backingRequests.size())
-                        ? backingRequests.get(row)
-                        : null;
-                Item item = (isItemsTable && backingItems != null && row >= 0 && row < backingItems.size())
-                        ? backingItems.get(row)
-                        : null;
-
-                boolean overdue = req != null && req.isOverdue();
-                boolean dueToday = req != null && req.isDueToday();
-                boolean damaged = item != null && item.getCondition() == Item.Condition.DAMAGED;
-                boolean needsCheck = item != null && item.getCondition() == Item.Condition.NEEDS_CHECK;
-
-                if (!selected) {
-                    if (overdue || damaged) {
-                        comp.setBackground(UiStyles.ERROR_BG);
-                        comp.setForeground(UiStyles.TEXT_PRIMARY);
-                    } else if (dueToday || needsCheck) {
-                        comp.setBackground(UiStyles.WARN_BG);
-                        comp.setForeground(UiStyles.TEXT_PRIMARY);
-                    } else {
-                        comp.setBackground(row % 2 == 0 ? UiStyles.CARD_BG : UiStyles.ROW_ALT);
-                        comp.setForeground(UiStyles.TEXT_PRIMARY);
-                    }
-                } else {
-                    comp.setBackground(UiStyles.ROW_SELECTED);
-                    comp.setForeground(UiStyles.TEXT_PRIMARY);
-                }
-
-                if (isItemsTable && column == 3 && !selected) {
-                    if (damaged) {
-                        comp.setForeground(UiStyles.ERROR_FG);
-                    } else if (needsCheck) {
-                        comp.setForeground(UiStyles.WARN_FG);
-                    } else {
-                        comp.setForeground(UiStyles.SUCCESS_FG);
-                    }
-                }
-
-                if (!isItemsTable && column == 6 && !selected) {
-                    if (overdue) {
-                        comp.setForeground(UiStyles.ERROR_FG);
-                    } else if (dueToday) {
-                        comp.setForeground(UiStyles.WARN_FG);
-                    }
-                }
-
-                int statusCol = cols.length - 1;
-                if (column == statusCol && !selected) {
-                    String status = String.valueOf(getValueAt(row, column));
-                    if (overdue || damaged || "DAMAGED".equalsIgnoreCase(status)) {
-                        comp.setForeground(UiStyles.ERROR_FG);
-                    } else if ("AVAILABLE".equalsIgnoreCase(status) || "APPROVED".equalsIgnoreCase(status) || "RETURNED".equalsIgnoreCase(status)) {
-                        comp.setForeground(UiStyles.SUCCESS_FG);
-                    } else if ("PENDING".equalsIgnoreCase(status) || dueToday || needsCheck || "NEEDS CHECK".equalsIgnoreCase(status)) {
-                        comp.setForeground(UiStyles.WARN_FG);
-                    } else {
-                        comp.setForeground(UiStyles.ERROR_FG);
-                    }
-                }
-                return comp;
-            }
-        };
-
-        t.setFont(UiStyles.FONT_TABLE);
-        t.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        t.setRowHeight(28);
-        t.setShowHorizontalLines(true);
-        t.setShowVerticalLines(false);
-        t.setGridColor(new Color(226, 232, 240));
-        t.setFillsViewportHeight(true);
-        t.getTableHeader().setFont(UiStyles.FONT_BOLD);
-        t.getTableHeader().setBackground(UiStyles.TABLE_HEADER_BG);
-        t.getTableHeader().setForeground(UiStyles.TEXT_SECONDARY);
-        t.getTableHeader().setReorderingAllowed(false);
-        t.getTableHeader().setPreferredSize(new Dimension(0, 32));
-
-        TableColumnModel cm = t.getColumnModel();
-        if (cm.getColumnCount() > 0) {
-            cm.getColumn(0).setPreferredWidth(55);
-            cm.getColumn(0).setMaxWidth(70);
+    private static final class EmptyCheckIcon extends JComponent {
+        private EmptyCheckIcon() {
+            setPreferredSize(new Dimension(48, 48));
+            setMinimumSize(new Dimension(48, 48));
         }
-        if (isItemsTable && cm.getColumnCount() > 4) {
-            cm.getColumn(3).setPreferredWidth(105);
-            cm.getColumn(4).setPreferredWidth(150);
-        } else if (!isItemsTable && cm.getColumnCount() > 8) {
-            cm.getColumn(4).setPreferredWidth(95);
-            cm.getColumn(6).setPreferredWidth(165);
-            cm.getColumn(8).setPreferredWidth(160);
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(UiStyles.SUCCESS_BG);
+            g2.fillOval(1, 1, 46, 46);
+            g2.setColor(UiStyles.STATUS_APPROVED_ICON);
+            g2.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            Path2D check = new Path2D.Float();
+            check.moveTo(14, 25);
+            check.lineTo(21, 32);
+            check.lineTo(35, 17);
+            g2.draw(check);
+            g2.dispose();
         }
-        return t;
     }
 
-    private static void fill(JTable t, List<Object[]> rows) {
-        DefaultTableModel m = (DefaultTableModel) t.getModel();
-        m.setRowCount(0);
-        for (Object[] r : rows) m.addRow(r);
-    }
-
-    private int selectedId(JTable t) {
-        int r = t.getSelectedRow();
-        if (r < 0) {
-            JOptionPane.showMessageDialog(this, "Please select a row first.");
-            return -1;
-        }
-        return (Integer) t.getValueAt(r, 0);
-    }
-
-    private static List<Object[]> itemRows(List<Item> items) {
-        List<Object[]> rows = new ArrayList<>();
-        for (Item i : items) {
-            rows.add(new Object[]{
-                    i.getId(),
-                    i.getName(),
-                    i.getCategory(),
-                    i.getConditionLabel(),
-                    i.getConditionNoteDisplay(),
-                    i.getAvailableQuantity(),
-                    i.getTotalQuantity(),
-                    i.getStatus()
-            });
-        }
-        return rows;
-    }
-
-    private static List<Object[]> requestRows(List<BorrowRequest> reqs) {
-        List<Object[]> rows = new ArrayList<>();
-        for (BorrowRequest r : reqs) {
-            rows.add(new Object[]{
-                    r.getId(),
-                    r.getItem().getName(),
-                    r.getQuantity(),
-                    r.getBorrower().getFullName(),
-                    r.getRoomLabDisplay(),
-                    r.getRequestDate(),
-                    r.getDueIndicator(),
-                    r.getReturnDate() == null ? "-" : r.getReturnDate(),
-                    r.getAdminNoteDisplay(),
-                    r.getStatus()
-            });
-        }
-        return rows;
-    }
-
-    private static JPanel row(Object... parts) {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
-        p.setBackground(UiStyles.CARD_BG);
-        for (Object o : parts) {
-            if (o instanceof String) {
-                JLabel lbl = new JLabel((String) o);
-                lbl.setFont(UiStyles.FONT_BOLD);
-                lbl.setForeground(UiStyles.TEXT_PRIMARY);
-                p.add(lbl);
-            } else {
-                p.add((Component) o);
-            }
-        }
-        return p;
-    }
-
-    private static JPanel tablePanel(JTable table, JPanel top, JPanel bottom) {
-        JPanel p = new JPanel(new BorderLayout(0, 8));
-        p.setBackground(UiStyles.CARD_BG);
-        p.setBorder(UiStyles.cardBorder());
-        if (top != null) p.add(top, BorderLayout.NORTH);
-
-        JScrollPane sp = new JScrollPane(table);
-        sp.getViewport().setBackground(UiStyles.CARD_BG);
-        sp.setBorder(BorderFactory.createLineBorder(UiStyles.BORDER_SUBTLE, 1, true));
-        p.add(sp, BorderLayout.CENTER);
-
-        if (bottom != null) p.add(bottom, BorderLayout.SOUTH);
-        return p;
-    }
 }

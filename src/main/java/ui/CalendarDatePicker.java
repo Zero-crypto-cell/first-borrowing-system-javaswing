@@ -19,7 +19,11 @@ public class CalendarDatePicker extends JDialog {
     private JPanel daysGrid;
 
     public CalendarDatePicker(Component parent, LocalDate initialDate, LocalDate minDate) {
-        super(SwingUtilities.getWindowAncestor(parent), "Select Return Date", ModalityType.APPLICATION_MODAL);
+        this(parent, initialDate, minDate, "Select Return Date");
+    }
+
+    public CalendarDatePicker(Component parent, LocalDate initialDate, LocalDate minDate, String dialogTitle) {
+        super(SwingUtilities.getWindowAncestor(parent), dialogTitle, ModalityType.APPLICATION_MODAL);
         this.minDate = minDate;
         LocalDate base = initialDate != null ? initialDate : LocalDate.now();
         if (minDate != null && base.isBefore(minDate)) {
@@ -42,7 +46,16 @@ public class CalendarDatePicker extends JDialog {
     }
 
     public static LocalDate pickDate(Component parent, LocalDate initialDate, LocalDate minDate) {
-        CalendarDatePicker dialog = new CalendarDatePicker(parent, initialDate, minDate);
+        return pickDate(parent, initialDate, minDate, "Select Return Date");
+    }
+
+    public static LocalDate pickDate(
+            Component parent,
+            LocalDate initialDate,
+            LocalDate minDate,
+            String dialogTitle
+    ) {
+        CalendarDatePicker dialog = new CalendarDatePicker(parent, initialDate, minDate, dialogTitle);
         dialog.setVisible(true);
         return dialog.selectedDate;
     }

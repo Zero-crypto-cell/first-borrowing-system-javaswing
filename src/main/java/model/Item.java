@@ -30,6 +30,29 @@ public class Item {
         }
     }
 
+    public enum AdminStatus {
+        AVAILABLE("AVAILABLE"),
+        UNDER_REPAIR("UNDER REPAIR");
+
+        private final String label;
+
+        AdminStatus(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public static AdminStatus fromString(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return AVAILABLE;
+            }
+            String normalized = raw.trim().toUpperCase().replace(' ', '_').replace('-', '_');
+            return "UNDER_REPAIR".equals(normalized) ? UNDER_REPAIR : AVAILABLE;
+        }
+    }
+
     private final int id;
     private final String name;
     private final String category;
@@ -37,9 +60,10 @@ public class Item {
     private int availableQuantity;
     private Condition condition;
     private String conditionNote;
+    private AdminStatus adminStatus;
 
     public Item(int id, String name, String category, int totalQuantity) {
-        this(id, name, category, totalQuantity, totalQuantity, Condition.GOOD, "");
+        this(id, name, category, totalQuantity, totalQuantity, Condition.GOOD, "", AdminStatus.AVAILABLE);
     }
 
     public Item(
@@ -50,6 +74,19 @@ public class Item {
             int availableQuantity,
             Condition condition,
             String conditionNote
+    ) {
+        this(id, name, category, totalQuantity, availableQuantity, condition, conditionNote, AdminStatus.AVAILABLE);
+    }
+
+    public Item(
+            int id,
+            String name,
+            String category,
+            int totalQuantity,
+            int availableQuantity,
+            Condition condition,
+            String conditionNote,
+            AdminStatus adminStatus
     ) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Item name is required.");
@@ -66,6 +103,7 @@ public class Item {
         this.totalQuantity = totalQuantity;
         this.condition = condition == null ? Condition.GOOD : condition;
         this.conditionNote = conditionNote == null ? "" : conditionNote.trim();
+        this.adminStatus = adminStatus == null ? AdminStatus.AVAILABLE : adminStatus;
         setAvailableQuantity(availableQuantity);
     }
 
@@ -103,6 +141,18 @@ public class Item {
 
     public String getConditionNoteDisplay() {
         return (conditionNote == null || conditionNote.isBlank()) ? "-" : conditionNote.trim();
+    }
+
+    public AdminStatus getAdminStatus() {
+        return adminStatus;
+    }
+
+    public String getAdminStatusLabel() {
+        return adminStatus.getLabel();
+    }
+
+    public void setAdminStatus(AdminStatus adminStatus) {
+        this.adminStatus = adminStatus == null ? AdminStatus.AVAILABLE : adminStatus;
     }
 
     public void setCondition(Condition condition, String conditionNote) {

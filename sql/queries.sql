@@ -40,18 +40,22 @@ WHERE id = ?;
 
 -- Create a new PENDING borrow request
 INSERT INTO borrow_requests (
-    borrower_name, item_id, quantity, request_date, due_date, return_date, status
+    borrower_name, item_id, quantity, room_lab, request_date, borrow_date,
+    due_date, return_date, admin_note, status
 )
-VALUES (?, ?, ?, ?, ?, NULL, 'PENDING');
+VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, '', 'PENDING');
 
 -- Fetch pending borrow requests
 SELECT
     r.id AS req_id,
     r.borrower_name,
     r.quantity,
+    r.room_lab,
     r.request_date,
+    r.borrow_date,
     r.due_date,
     r.return_date,
+    r.admin_note,
     r.status,
     i.id AS item_id,
     i.name AS item_name,
@@ -68,9 +72,12 @@ SELECT
     r.id AS req_id,
     r.borrower_name,
     r.quantity,
+    r.room_lab,
     r.request_date,
+    r.borrow_date,
     r.due_date,
     r.return_date,
+    r.admin_note,
     r.status,
     i.id AS item_id,
     i.name AS item_name,
@@ -82,14 +89,17 @@ JOIN items i ON r.item_id = i.id
 WHERE r.status = 'APPROVED'
 ORDER BY r.id DESC;
 
--- Fetch full borrowing history
+-- Fetch instructor-visible request statuses
 SELECT
     r.id AS req_id,
     r.borrower_name,
     r.quantity,
+    r.room_lab,
     r.request_date,
+    r.borrow_date,
     r.due_date,
     r.return_date,
+    r.admin_note,
     r.status,
     i.id AS item_id,
     i.name AS item_name,
@@ -98,6 +108,8 @@ SELECT
     i.available_quantity
 FROM borrow_requests r
 JOIN items i ON r.item_id = i.id
+WHERE LOWER(TRIM(r.borrower_name)) = LOWER(?)
+  AND r.status IN ('PENDING', 'APPROVED', 'REJECTED')
 ORDER BY r.id DESC;
 
 -- Approve a borrow request (inside a transaction)
