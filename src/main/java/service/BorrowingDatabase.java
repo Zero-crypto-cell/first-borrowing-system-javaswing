@@ -47,15 +47,26 @@ final class BorrowingDatabase {
                 + "borrow_date TEXT, "
                 + "due_date TEXT, "
                 + "return_date TEXT, "
+                + "return_timestamp TEXT, "
+                + "return_condition TEXT, "
+                + "return_note TEXT DEFAULT '', "
                 + "admin_note TEXT DEFAULT '', "
                 + "status TEXT NOT NULL, "
                 + "FOREIGN KEY (item_id) REFERENCES items(id))";
+        String sqlActivity = "CREATE TABLE IF NOT EXISTS activity_log ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + "timestamp TEXT NOT NULL, "
+                + "admin_username TEXT NOT NULL, "
+                + "action TEXT NOT NULL, "
+                + "request_id INTEGER, "
+                + "details TEXT NOT NULL DEFAULT '')";
 
         try (Connection conn = connect(); Statement stmt = conn.createStatement()) {
             stmt.execute("PRAGMA foreign_keys = ON");
             stmt.execute(sqlUsers);
             stmt.execute(sqlItems);
             stmt.execute(sqlRequests);
+            stmt.execute(sqlActivity);
             ensureItemColumns(conn);
             ensureBorrowRequestColumns(conn);
             InventoryService.seedDefaultItems(conn);
@@ -110,6 +121,21 @@ final class BorrowingDatabase {
         if (!existingCols.contains("borrow_date")) {
             try (Statement stmt = conn.createStatement()) {
                 stmt.execute("ALTER TABLE borrow_requests ADD COLUMN borrow_date TEXT");
+            }
+        }
+        if (!existingCols.contains("return_timestamp")) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("ALTER TABLE borrow_requests ADD COLUMN return_timestamp TEXT");
+            }
+        }
+        if (!existingCols.contains("return_condition")) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("ALTER TABLE borrow_requests ADD COLUMN return_condition TEXT");
+            }
+        }
+        if (!existingCols.contains("return_note")) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("ALTER TABLE borrow_requests ADD COLUMN return_note TEXT DEFAULT ''");
             }
         }
     }

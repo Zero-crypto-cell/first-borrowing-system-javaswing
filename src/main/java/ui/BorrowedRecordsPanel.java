@@ -74,7 +74,10 @@ final class BorrowedRecordsPanel extends JPanel {
         setBackground(Color.WHITE);
         setBorder(BorderFactory.createCompoundBorder(
                 UiStyles.roundedCardBorder(Color.WHITE, new Color(229, 231, 235), 12),
-                BorderFactory.createEmptyBorder(10, 12, 8, 12)
+                BorderFactory.createEmptyBorder(
+                        UiStyles.SPACE_12, UiStyles.PAGE_PADDING,
+                        UiStyles.SPACE_12, UiStyles.PAGE_PADDING
+                )
         ));
         add(buildToolbar(), BorderLayout.NORTH);
         configureTable();
@@ -85,6 +88,7 @@ final class BorrowedRecordsPanel extends JPanel {
             @Override
             public void componentResized(ComponentEvent event) {
                 updatePageSize();
+                updateColumnWidths();
             }
         });
         add(tableArea, BorderLayout.CENTER);
@@ -188,6 +192,7 @@ final class BorrowedRecordsPanel extends JPanel {
         });
         table.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
         table.setRowHeight(56);
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setFillsViewportHeight(true);
         table.setShowVerticalLines(false);
@@ -208,10 +213,9 @@ final class BorrowedRecordsPanel extends JPanel {
             label.setBackground(new Color(249, 250, 251));
             return label;
         });
-        int[] widths = {60, 150, 48, 145, 90, 105, 150, 95, 175};
-        for (int column = 0; column < widths.length; column++) {
-            table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
-            table.getColumnModel().getColumn(column).setMinWidth(column == 8 ? 165 : 42);
+        int[] minimumWidths = {56, 130, 48, 110, 75, 80, 120, 105, 154};
+        for (int column = 0; column < minimumWidths.length; column++) {
+            table.getColumnModel().getColumn(column).setMinWidth(minimumWidths[column]);
         }
         table.getColumnModel().getColumn(2).setCellRenderer(new DefaultTableCellRenderer() {
             {
@@ -222,6 +226,49 @@ final class BorrowedRecordsPanel extends JPanel {
         table.getColumnModel().getColumn(7).setCellRenderer(new StatusRenderer());
         table.getColumnModel().getColumn(8).setCellRenderer(new ActionsRenderer());
         table.getColumnModel().getColumn(8).setCellEditor(new ActionsEditor());
+    }
+
+    private void updateColumnWidths() {
+        int availableWidth = tableArea.getWidth();
+        if (availableWidth <= 0) {
+            return;
+        }
+
+        int[] minimumWidths = {56, 130, 48, 110, 75, 80, 120, 105, 154};
+        double[] weights = {1, 4, 0.7, 3, 2, 2, 3.2, 2.1, 2.5};
+        int minimumTotal = 0;
+        for (int width : minimumWidths) {
+            minimumTotal += width;
+        }
+
+        int[] widths = new int[minimumWidths.length];
+        if (availableWidth < minimumTotal) {
+            double scale = availableWidth / (double) minimumTotal;
+            int allocated = 0;
+            for (int i = 0; i < widths.length; i++) {
+                widths[i] = Math.max(1, (int) Math.floor(minimumWidths[i] * scale));
+                allocated += widths[i];
+            }
+            widths[widths.length - 1] += availableWidth - allocated;
+        } else {
+            int extraWidth = availableWidth - minimumTotal;
+            double totalWeight = 0;
+            for (double weight : weights) {
+                totalWeight += weight;
+            }
+            int allocated = 0;
+            for (int i = 0; i < widths.length; i++) {
+                int extra = (int) Math.floor(extraWidth * weights[i] / totalWeight);
+                widths[i] = minimumWidths[i] + extra;
+                allocated += extra;
+            }
+            widths[widths.length - 1] += extraWidth - allocated;
+        }
+
+        for (int column = 0; column < widths.length; column++) {
+            table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
+            table.getColumnModel().getColumn(column).setWidth(widths[column]);
+        }
     }
 
     private void applyFilters() {

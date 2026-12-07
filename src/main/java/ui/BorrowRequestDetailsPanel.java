@@ -1,18 +1,30 @@
 package ui;
 
+import model.Item;
+
 import javax.swing.*;
+import javax.swing.border.AbstractBorder;
+import javax.swing.border.Border;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.*;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.RoundRectangle2D;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 final class BorrowRequestDetailsPanel extends JPanel {
-    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy");
+    private static final Color BLUE = new Color(0x1D4ED8);
+    private static final Color PALE_BLUE = new Color(0xEFF6FF);
+    private static final Color BORDER = new Color(0xE5E7EB);
+    private static final Color MUTED = new Color(0x4B5563);
+    private static final Color RED = new Color(0xB91C1C);
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("MMM d, yyyy");
     private static final List<String> ROOMS = List.of(
-            "Select a room / laboratory",
+            "Select a room",
             "NGE 101",
             "NGE 102",
             "NGE 103",
@@ -28,38 +40,33 @@ final class BorrowRequestDetailsPanel extends JPanel {
     private final Runnable onChange;
     private final Runnable onBack;
     private final Runnable onContinue;
-    private final JTextField requesterField = new JTextField();
+    private final PlaceholderField requesterField = new PlaceholderField("e.g. Juan Dela Cruz");
     private final JComboBox<String> roomLabField = new JComboBox<>(ROOMS.toArray(String[]::new));
     private final JTextField borrowDateField = new JTextField();
-    private final JButton continueButton = new JButton("Continue to Review ->");
+    private final JLabel requesterError = errorLabel();
+    private final JLabel roomError = errorLabel();
+    private final JButton continueButton = new PrimaryButton("Continue to review");
+    private final JButton chooseDateButton = new JButton(new CalendarIcon());
+    private final JPanel requesterInput = new JPanel(new BorderLayout());
+    private final JPanel roomInput = new JPanel(new BorderLayout());
+    private final JPanel dateInput = new JPanel(new BorderLayout());
+    private final JLabel itemName = new JLabel("Select an item");
+    private final CategoryPill itemCategory = new CategoryPill();
+    private final JLabel quantityValue = new JLabel("0 units");
     private LocalDate borrowDate = LocalDate.now();
+    private boolean requesterTouched;
+    private boolean roomTouched;
 
     BorrowRequestDetailsPanel(Runnable onChange, Runnable onBack, Runnable onContinue) {
-        super(new GridBagLayout());
+        super(new BorderLayout());
         this.onChange = onChange;
         this.onBack = onBack;
         this.onContinue = onContinue;
-        setBackground(UiStyles.APP_BG);
+        setBackground(new Color(0xF3F4F6));
+        setOpaque(true);
 
-        JPanel card = new JPanel(new BorderLayout(0, 10));
-        card.setBackground(UiStyles.CARD_BG);
-        card.setBorder(BorderFactory.createCompoundBorder(
-                UiStyles.roundedCardBorder(Color.WHITE, UiStyles.BORDER_SUBTLE, 18),
-                BorderFactory.createEmptyBorder(12, 18, 12, 18)
-        ));
-        card.add(buildHeader(), BorderLayout.NORTH);
-        card.add(buildFormContent(), BorderLayout.CENTER);
-        card.add(buildActions(), BorderLayout.SOUTH);
-
-        GridBagConstraints c = new GridBagConstraints();
-        c.gridx = 0;
-        c.gridy = 0;
-        c.weightx = 1;
-        c.weighty = 1;
-        c.fill = GridBagConstraints.BOTH;
-        c.anchor = GridBagConstraints.NORTH;
-        add(card, c);
-
+        add(buildContent(), BorderLayout.CENTER);
+        add(buildActionBar(), BorderLayout.SOUTH);
         installListeners();
         updateValidation();
     }
@@ -87,236 +94,404 @@ final class BorrowRequestDetailsPanel extends JPanel {
         roomLabField.setSelectedIndex(0);
         borrowDate = LocalDate.now();
         borrowDateField.setText(DATE_FORMAT.format(borrowDate));
+        requesterTouched = false;
+        roomTouched = false;
         updateValidation();
-        onChange.run();
     }
 
-    private JPanel buildHeader() {
-        JPanel header = new JPanel(new BorderLayout(0, 12));
-        header.setBackground(UiStyles.CARD_BG);
-
-        JPanel titleRow = new JPanel(new BorderLayout(12, 0));
-        titleRow.setOpaque(false);
-        JPanel titleBlock = new JPanel(new BorderLayout(0, 3));
-        titleBlock.setOpaque(false);
-        JLabel title = new JLabel("Request Details");
-        title.setFont(UiStyles.FONT_SECTION.deriveFont(18f));
-        title.setForeground(UiStyles.TEXT_PRIMARY);
-        JLabel subtitle = new JLabel(
-                "Provide the information needed to process your equipment borrowing request."
-        );
-        subtitle.setFont(UiStyles.FONT_LABEL);
-        subtitle.setForeground(UiStyles.TEXT_SECONDARY);
-        titleBlock.add(title, BorderLayout.NORTH);
-        titleBlock.add(subtitle, BorderLayout.CENTER);
-        JLabel stepBadge = new JLabel("Step 2 of 3");
-        stepBadge.setFont(UiStyles.FONT_BOLD);
-        stepBadge.setForeground(UiStyles.ACCENT_BLUE_HOVER);
-        stepBadge.setOpaque(true);
-        stepBadge.setBackground(UiStyles.CHIP_BG);
-        stepBadge.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiStyles.CHIP_BORDER, 1, true),
-                BorderFactory.createEmptyBorder(5, 11, 5, 11)
-        ));
-        titleRow.add(titleBlock, BorderLayout.CENTER);
-        titleRow.add(stepBadge, BorderLayout.EAST);
-
-        JPanel progress = new JPanel(new GridLayout(1, 3, 8, 0));
-        progress.setOpaque(false);
-        progress.add(progressSegment(UiStyles.BORDER_SUBTLE));
-        progress.add(progressSegment(UiStyles.ACCENT_BLUE));
-        progress.add(progressSegment(UiStyles.BORDER_SUBTLE));
-
-        header.add(titleRow, BorderLayout.NORTH);
-        header.add(progress, BorderLayout.SOUTH);
-        return header;
+    void setSelection(Item item, int quantity) {
+        itemName.setText(item == null ? "Select an item" : item.getName());
+        itemCategory.setText(item == null ? "" : item.getCategory());
+        itemCategory.setVisible(item != null);
+        quantityValue.setText(quantity + (quantity == 1 ? " unit" : " units"));
     }
 
-    private JPanel progressSegment(Color color) {
-        JPanel segment = new JPanel();
-        segment.setOpaque(true);
-        segment.setBackground(color);
-        segment.setPreferredSize(new Dimension(1, 5));
-        return segment;
+    void onStepOpened() {
+        SwingUtilities.invokeLater(() -> requesterField.requestFocusInWindow());
     }
 
-    private JPanel buildFormContent() {
-        JPanel content = new JPanel();
-        content.setBackground(UiStyles.CARD_BG);
-        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+    private JComponent buildContent() {
+        JPanel content = new JPanel(new GridBagLayout());
+        content.setOpaque(false);
+        content.setBorder(BorderFactory.createEmptyBorder(0, 0, 12, 0));
 
-        JSeparator divider = new JSeparator();
-        divider.setForeground(UiStyles.BORDER_SUBTLE);
-        divider.setAlignmentX(Component.LEFT_ALIGNMENT);
-        divider.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
+        GridBagConstraints left = new GridBagConstraints();
+        left.gridx = 0;
+        left.gridy = 0;
+        left.weightx = 1;
+        left.weighty = 0;
+        left.fill = GridBagConstraints.HORIZONTAL;
+        left.anchor = GridBagConstraints.NORTHWEST;
+        left.insets = new Insets(0, 0, 0, 20);
+        content.add(buildFormCard(), left);
 
-        JLabel requesterLabel = fieldLabel("Requester Name *");
-        JPanel requesterRow = buildRequesterField();
-        JLabel requesterHint = helperLabel("Enter your name so the administrator can identify the borrower.");
-
-        JPanel twoColumns = new JPanel(new GridLayout(1, 2, 18, 0));
-        twoColumns.setOpaque(false);
-        twoColumns.add(buildRoomField());
-        twoColumns.add(buildDateField());
-        twoColumns.setAlignmentX(Component.LEFT_ALIGNMENT);
-        twoColumns.setMaximumSize(new Dimension(Integer.MAX_VALUE, 78));
-
-        content.add(divider);
-        content.add(Box.createVerticalStrut(8));
-        content.add(requesterLabel);
-        content.add(Box.createVerticalStrut(4));
-        content.add(requesterRow);
-        content.add(Box.createVerticalStrut(3));
-        content.add(requesterHint);
-        content.add(Box.createVerticalStrut(10));
-        content.add(twoColumns);
-        content.add(Box.createVerticalStrut(10));
-        content.add(buildReturnCallout());
+        GridBagConstraints right = new GridBagConstraints();
+        right.gridx = 1;
+        right.gridy = 0;
+        right.weightx = 0;
+        right.weighty = 0;
+        right.fill = GridBagConstraints.HORIZONTAL;
+        right.anchor = GridBagConstraints.NORTH;
+        content.add(buildItemCard(), right);
         return content;
     }
 
-    private JPanel buildRequesterField() {
-        JPanel row = new JPanel(new BorderLayout(9, 0));
-        row.setBackground(Color.WHITE);
-        row.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiStyles.BORDER_SUBTLE, 1, true),
-                BorderFactory.createEmptyBorder(0, 10, 0, 10)
+    private JPanel buildFormCard() {
+        JPanel card = new JPanel(new GridBagLayout());
+        card.setBackground(Color.WHITE);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                UiStyles.roundedCardBorder(Color.WHITE, BORDER, 12),
+                BorderFactory.createEmptyBorder(28, 28, 28, 28)
         ));
-        row.setPreferredSize(new Dimension(400, 40));
-        row.setMinimumSize(new Dimension(0, 40));
-        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
-        requesterField.setFont(UiStyles.FONT_LABEL);
-        requesterField.setForeground(UiStyles.TEXT_PRIMARY);
-        requesterField.setBackground(Color.WHITE);
-        requesterField.setCaretColor(UiStyles.ACCENT_BLUE);
-        requesterField.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-        requesterField.setPreferredSize(new Dimension(200, 38));
-        row.add(new UserIcon(), BorderLayout.WEST);
-        row.add(requesterField, BorderLayout.CENTER);
-        return row;
+
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.weightx = 1;
+        c.fill = GridBagConstraints.HORIZONTAL;
+        c.anchor = GridBagConstraints.WEST;
+
+        JLabel title = new JLabel("Request details");
+        title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 20));
+        title.setForeground(new Color(0x111827));
+        c.gridy = 0;
+        c.insets = new Insets(0, 0, 4, 0);
+        card.add(title, c);
+
+        JLabel subtitle = new JLabel("Tell us who is borrowing and where the item will be used.");
+        subtitle.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        subtitle.setForeground(MUTED);
+        c.gridy++;
+        c.insets = new Insets(0, 0, 20, 0);
+        card.add(subtitle, c);
+
+        JPanel requesterGroup = buildRequesterGroup();
+        c.gridy++;
+        c.insets = new Insets(0, 0, 18, 0);
+        card.add(requesterGroup, c);
+
+        JPanel twoColumns = new JPanel(new GridLayout(1, 2, 16, 0));
+        twoColumns.setOpaque(false);
+        twoColumns.add(buildRoomGroup());
+        twoColumns.add(buildDateGroup());
+        c.gridy++;
+        c.insets = new Insets(0, 0, 20, 0);
+        card.add(twoColumns, c);
+
+        c.gridy++;
+        c.insets = new Insets(0, 0, 0, 0);
+        card.add(buildReturnCallout(), c);
+        return card;
     }
 
-    private JPanel buildRoomField() {
-        JPanel column = fieldColumn("Room / Laboratory *");
-        UiStyles.styleComboBox(roomLabField);
+    private JPanel buildRequesterGroup() {
+        JPanel group = fieldGroup("Your name");
+        configureField(requesterField);
+        requesterInput.setOpaque(true);
+        requesterInput.setBackground(Color.WHITE);
+        requesterInput.add(requesterField, BorderLayout.CENTER);
+        group.add(requesterInput);
+        group.add(Box.createVerticalStrut(5));
+
+        JLabel hint = new JLabel("So the admin knows who to hand the item to.");
+        hint.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        hint.setForeground(MUTED);
+        group.add(hint);
+        group.add(Box.createVerticalStrut(3));
+        group.add(requesterError);
+        return group;
+    }
+
+    private JPanel buildRoomGroup() {
+        JPanel group = fieldGroup("Room / laboratory");
+        roomLabField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        roomLabField.setForeground(new Color(0x111827));
         roomLabField.setBackground(Color.WHITE);
-        roomLabField.setPreferredSize(new Dimension(260, 38));
-        column.add(roomLabField, BorderLayout.CENTER);
-        return column;
+        roomLabField.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
+        roomLabField.setFocusable(true);
+        roomLabField.setPreferredSize(new Dimension(200, 46));
+        roomLabField.setMaximumRowCount(8);
+        roomInput.setOpaque(true);
+        roomInput.setBackground(Color.WHITE);
+        roomInput.add(roomLabField, BorderLayout.CENTER);
+        group.add(roomInput);
+        group.add(Box.createVerticalStrut(5));
+        group.add(roomError);
+        return group;
     }
 
-    private JPanel buildDateField() {
-        JPanel column = fieldColumn("Borrow Date *");
-        JPanel row = new JPanel(new BorderLayout(8, 0));
-        row.setOpaque(false);
+    private JPanel buildDateGroup() {
+        JPanel group = fieldGroup("Borrow date");
         borrowDateField.setText(DATE_FORMAT.format(borrowDate));
         borrowDateField.setEditable(false);
-        borrowDateField.setFont(UiStyles.FONT_LABEL);
-        borrowDateField.setForeground(UiStyles.TEXT_PRIMARY);
-        borrowDateField.setBackground(Color.WHITE);
-        borrowDateField.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiStyles.BORDER_SUBTLE, 1, true),
-                BorderFactory.createEmptyBorder(7, 10, 7, 10)
-        ));
-        JButton chooseDate = new JButton(new CalendarIcon());
-        chooseDate.setToolTipText("Choose borrow date");
-        chooseDate.setPreferredSize(new Dimension(40, 38));
-        chooseDate.setBackground(Color.WHITE);
-        chooseDate.setForeground(UiStyles.ACCENT_BLUE_HOVER);
-        chooseDate.setFocusPainted(false);
-        chooseDate.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        chooseDate.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiStyles.BORDER_SUBTLE, 1, true),
-                BorderFactory.createEmptyBorder(5, 8, 5, 8)
-        ));
-        chooseDate.addActionListener(e -> chooseBorrowDate());
-        row.add(borrowDateField, BorderLayout.CENTER);
-        row.add(chooseDate, BorderLayout.EAST);
-        column.add(row, BorderLayout.CENTER);
-        return column;
+        borrowDateField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        borrowDateField.setForeground(new Color(0x111827));
+        borrowDateField.setOpaque(false);
+        borrowDateField.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 6));
+        borrowDateField.setToolTipText("Choose the date you will borrow the item");
+
+        chooseDateButton.setToolTipText("Choose borrow date");
+        chooseDateButton.setPreferredSize(new Dimension(44, 46));
+        chooseDateButton.setContentAreaFilled(false);
+        chooseDateButton.setFocusPainted(false);
+        chooseDateButton.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
+        chooseDateButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        chooseDateButton.addActionListener(event -> chooseBorrowDate());
+
+        dateInput.setOpaque(true);
+        dateInput.setBackground(Color.WHITE);
+        dateInput.setBorder(new RoundedBorder(new Color(0x9CA3AF), 8));
+        dateInput.add(borrowDateField, BorderLayout.CENTER);
+        dateInput.add(chooseDateButton, BorderLayout.EAST);
+        group.add(dateInput);
+        group.add(Box.createVerticalStrut(5));
+        JLabel spacer = new JLabel(" ");
+        spacer.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        group.add(spacer);
+        installFocusBorder(borrowDateField, dateInput, false);
+        installFocusBorder(chooseDateButton, dateInput, false);
+        bindEnter(borrowDateField);
+        return group;
     }
 
-    private JPanel fieldColumn(String labelText) {
-        JPanel column = new JPanel(new BorderLayout(0, 5));
-        column.setOpaque(false);
-        JLabel label = fieldLabel(labelText);
-        column.add(label, BorderLayout.NORTH);
-        return column;
+    private JPanel fieldGroup(String labelText) {
+        JPanel group = new JPanel();
+        group.setOpaque(false);
+        group.setLayout(new BoxLayout(group, BoxLayout.Y_AXIS));
+        JLabel label = new JLabel(labelText);
+        label.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        label.setForeground(new Color(0x111827));
+        label.setAlignmentX(Component.LEFT_ALIGNMENT);
+        group.add(label);
+        group.add(Box.createVerticalStrut(6));
+        return group;
     }
 
     private JPanel buildReturnCallout() {
-        JPanel callout = new JPanel(new BorderLayout(12, 0));
-        callout.setOpaque(false);
-        callout.setBackground(UiStyles.CHIP_BG);
+        JPanel callout = new JPanel(new BorderLayout(10, 0));
+        callout.setOpaque(true);
+        callout.setBackground(PALE_BLUE);
         callout.setBorder(BorderFactory.createCompoundBorder(
-                UiStyles.roundedCardBorder(UiStyles.CHIP_BG, UiStyles.CHIP_BORDER, 14),
-                BorderFactory.createEmptyBorder(8, 13, 8, 13)
+                new RoundedBorder(PALE_BLUE, 8),
+                BorderFactory.createEmptyBorder(12, 14, 12, 14)
         ));
-        callout.setAlignmentX(Component.LEFT_ALIGNMENT);
-        callout.setPreferredSize(new Dimension(500, 60));
-        callout.setMinimumSize(new Dimension(0, 60));
-        callout.setMaximumSize(new Dimension(Integer.MAX_VALUE, 60));
-        JPanel text = new JPanel(new BorderLayout(0, 3));
-        text.setOpaque(false);
-        JLabel title = new JLabel("Return Schedule");
-        title.setFont(UiStyles.FONT_BOLD);
-        title.setForeground(UiStyles.TEXT_PRIMARY);
-        JLabel message = new JLabel(
-                "<html>The return date will be assigned by the administrator after your request has been reviewed.</html>"
-        );
-        message.setFont(UiStyles.FONT_SMALL);
-        message.setForeground(UiStyles.TEXT_SECONDARY);
-        text.add(title, BorderLayout.NORTH);
-        text.add(message, BorderLayout.CENTER);
         callout.add(new InfoIcon(), BorderLayout.WEST);
-        callout.add(text, BorderLayout.CENTER);
+        JLabel message = new JLabel(
+                "<html><b>Return date:</b> the administrator will set it when your request is approved.</html>"
+        );
+        message.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        message.setForeground(new Color(0x1E3A8A));
+        callout.add(message, BorderLayout.CENTER);
         return callout;
     }
 
-    private JPanel buildActions() {
+    private JPanel buildItemCard() {
+        JPanel card = new JPanel();
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBackground(Color.WHITE);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                UiStyles.roundedCardBorder(Color.WHITE, BORDER, 12),
+                BorderFactory.createEmptyBorder(
+                        UiStyles.CARD_PADDING, UiStyles.CARD_PADDING,
+                        UiStyles.CARD_PADDING, UiStyles.CARD_PADDING
+                )
+        ));
+        JLabel caption = new JLabel("Your item");
+        caption.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        caption.setForeground(MUTED);
+        caption.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.add(caption);
+        card.add(Box.createVerticalStrut(7));
+
+        itemName.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 16));
+        itemName.setForeground(new Color(0x111827));
+        itemName.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.add(itemName);
+        card.add(Box.createVerticalStrut(7));
+
+        itemCategory.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        itemCategory.setForeground(new Color(0x1E40AF));
+        itemCategory.setBackground(new Color(0xDBEAFE));
+        itemCategory.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+        itemCategory.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.add(itemCategory);
+        card.add(Box.createVerticalStrut(14));
+
+        JPanel quantityRow = new JPanel(new BorderLayout());
+        quantityRow.setOpaque(false);
+        quantityRow.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, BORDER));
+        quantityRow.setPreferredSize(new Dimension(280, 38));
+        quantityRow.setMinimumSize(new Dimension(1, 38));
+        quantityRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+        JLabel quantityLabel = new JLabel("Quantity");
+        quantityLabel.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        quantityLabel.setForeground(MUTED);
+        quantityValue.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        quantityValue.setForeground(new Color(0x111827));
+        quantityRow.add(quantityLabel, BorderLayout.WEST);
+        quantityRow.add(quantityValue, BorderLayout.EAST);
+        quantityRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.add(quantityRow);
+        card.add(Box.createVerticalStrut(14));
+
+        JButton changeItemButton = new JButton("Change item");
+        changeItemButton.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        changeItemButton.setForeground(new Color(0x111827));
+        changeItemButton.setBackground(Color.WHITE);
+        changeItemButton.setOpaque(true);
+        changeItemButton.setFocusPainted(false);
+        changeItemButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        changeItemButton.setPreferredSize(new Dimension(280, 44));
+        changeItemButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        changeItemButton.setBorder(new FocusOutlineBorder(new RoundedBorder(new Color(0xD1D5DB), 8)));
+        changeItemButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+        changeItemButton.addActionListener(event -> onBack.run());
+        card.add(changeItemButton);
+        card.setPreferredSize(new Dimension(320, card.getPreferredSize().height));
+        card.setMinimumSize(new Dimension(280, card.getMinimumSize().height));
+        card.setMaximumSize(new Dimension(320, Integer.MAX_VALUE));
+        return card;
+    }
+
+    private JPanel buildActionBar() {
         JPanel actions = new JPanel(new BorderLayout());
-        actions.setOpaque(false);
-        actions.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UiStyles.BORDER_SUBTLE));
-        JButton back = new JButton("<- Back");
-        UiStyles.styleSecondaryButton(back);
-        back.addActionListener(e -> onBack.run());
-        UiStyles.stylePrimaryButton(continueButton);
-        continueButton.addActionListener(e -> {
+        actions.setOpaque(true);
+        actions.setBackground(Color.WHITE);
+        actions.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, BORDER),
+                BorderFactory.createEmptyBorder(14, 28, 14, 28)
+        ));
+
+        JButton backButton = new JButton("Back");
+        backButton.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        backButton.setForeground(new Color(0x111827));
+        backButton.setBackground(Color.WHITE);
+        backButton.setOpaque(true);
+        backButton.setFocusPainted(false);
+        backButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        backButton.setPreferredSize(new Dimension(90, 44));
+        backButton.setBorder(new FocusOutlineBorder(new RoundedBorder(new Color(0xD1D5DB), 8)));
+        backButton.addActionListener(event -> onBack.run());
+
+        continueButton.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        continueButton.setForeground(Color.WHITE);
+        continueButton.setPreferredSize(new Dimension(196, 44));
+        continueButton.setBorder(new FocusOutlineBorder(new RoundedBorder(BLUE, 8)));
+        continueButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        continueButton.addActionListener(event -> {
             if (hasValidDetails()) {
                 onContinue.run();
+            } else {
+                showValidationErrors();
             }
         });
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 8));
-        right.setOpaque(false);
-        right.add(continueButton);
-        actions.add(back, BorderLayout.WEST);
-        actions.add(right, BorderLayout.EAST);
+
+        actions.add(backButton, BorderLayout.WEST);
+        actions.add(continueButton, BorderLayout.EAST);
         return actions;
     }
 
     private void installListeners() {
         requesterField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
-            public void insertUpdate(DocumentEvent e) {
+            public void insertUpdate(DocumentEvent event) {
+                requesterTouched = true;
                 updateValidation();
             }
 
             @Override
-            public void removeUpdate(DocumentEvent e) {
+            public void removeUpdate(DocumentEvent event) {
+                requesterTouched = true;
                 updateValidation();
             }
 
             @Override
-            public void changedUpdate(DocumentEvent e) {
+            public void changedUpdate(DocumentEvent event) {
+                requesterTouched = true;
                 updateValidation();
             }
         });
-        roomLabField.addActionListener(e -> updateValidation());
+        requesterField.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent event) {
+                requesterTouched = true;
+                updateValidation();
+            }
+        });
+        roomLabField.addActionListener(event -> {
+            roomTouched = true;
+            updateValidation();
+        });
+        roomLabField.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent event) {
+                roomTouched = true;
+                updateValidation();
+            }
+        });
+        installFocusBorder(requesterField, requesterInput, true);
+        installFocusBorder(roomLabField, roomInput, true);
+        bindEnter(roomLabField);
     }
 
     private void updateValidation() {
+        boolean validName = !requesterField.getText().isBlank();
+        boolean validRoom = roomLabField.getSelectedIndex() > 0;
+        requesterError.setText(requesterTouched && !validName ? "Your name is required." : " ");
+        roomError.setText(roomTouched && !validRoom ? "Select a room or laboratory." : " ");
+        refreshFieldBorder(requesterField, requesterInput);
+        refreshFieldBorder(roomLabField, roomInput);
         continueButton.setEnabled(hasValidDetails());
         onChange.run();
+    }
+
+    private void showValidationErrors() {
+        requesterTouched = true;
+        roomTouched = true;
+        updateValidation();
+    }
+
+    private void installFocusBorder(JComponent field, JPanel wrapper, boolean validateAfterFocus) {
+        field.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent event) {
+                refreshFieldBorder(field, wrapper);
+            }
+
+            @Override
+            public void focusLost(FocusEvent event) {
+                if (validateAfterFocus && field == requesterField) {
+                    requesterTouched = true;
+                }
+                if (validateAfterFocus && field == roomLabField) {
+                    roomTouched = true;
+                }
+                refreshFieldBorder(field, wrapper);
+                if (validateAfterFocus) {
+                    updateValidation();
+                }
+            }
+        });
+    }
+
+    private void refreshFieldBorder(JComponent field, JPanel wrapper) {
+        boolean invalid = field == requesterField && requesterTouched && requesterField.getText().isBlank()
+                || field == roomLabField && roomTouched && roomLabField.getSelectedIndex() == 0;
+        Color color = invalid ? RED : field.hasFocus() ? BLUE : new Color(0x9CA3AF);
+        wrapper.setBorder(new RoundedBorder(color, 8, field.hasFocus() ? 2f : 1f));
+    }
+
+    private void bindEnter(JComponent field) {
+        field.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ENTER"), "continue-to-review");
+        field.getActionMap().put("continue-to-review", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                if (hasValidDetails()) {
+                    onContinue.run();
+                } else {
+                    showValidationErrors();
+                }
+            }
+        });
     }
 
     private void chooseBorrowDate() {
@@ -334,101 +509,202 @@ final class BorrowRequestDetailsPanel extends JPanel {
         updateValidation();
     }
 
-    private JLabel fieldLabel(String text) {
-        JLabel label = new JLabel(text);
-        label.setFont(UiStyles.FONT_BOLD);
-        label.setForeground(UiStyles.TEXT_SECONDARY);
+    private void configureField(JTextField field) {
+        field.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        field.setForeground(new Color(0x111827));
+        field.setCaretColor(BLUE);
+        field.setOpaque(false);
+        field.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
+        field.setPreferredSize(new Dimension(240, 46));
+    }
+
+    private static JLabel errorLabel() {
+        JLabel label = new JLabel(" ");
+        label.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        label.setForeground(RED);
+        label.setAlignmentX(Component.LEFT_ALIGNMENT);
+        label.setPreferredSize(new Dimension(1, 16));
+        label.setMinimumSize(new Dimension(1, 16));
+        label.setMaximumSize(new Dimension(Integer.MAX_VALUE, 16));
         return label;
     }
 
-    private JLabel helperLabel(String text) {
+    private static JLabel fieldLabel(String text) {
         JLabel label = new JLabel(text);
-        label.setFont(UiStyles.FONT_SMALL);
-        label.setForeground(UiStyles.TEXT_MUTED);
+        label.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        label.setForeground(new Color(0x111827));
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
         return label;
     }
 
-    private static final class UserIcon extends JComponent {
-        private UserIcon() {
-            setPreferredSize(new Dimension(18, 18));
+    private static final class PlaceholderField extends JTextField {
+        private final String placeholder;
+
+        private PlaceholderField(String placeholder) {
+            this.placeholder = placeholder;
         }
 
         @Override
         protected void paintComponent(Graphics graphics) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(UiStyles.TEXT_MUTED);
-            g2.setStroke(new BasicStroke(1.5f));
-            int centerY = getHeight() / 2;
-            g2.draw(new Ellipse2D.Float(6, centerY - 7, 6, 6));
-            g2.draw(new java.awt.geom.Arc2D.Float(3, centerY, 12, 9, 0, 180, java.awt.geom.Arc2D.OPEN));
-            g2.dispose();
+            super.paintComponent(graphics);
+            if (getText().isEmpty() && !hasFocus()) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setColor(new Color(0x6B7280));
+                g.setFont(getFont());
+                Insets insets = getInsets();
+                g.drawString(placeholder, insets.left, getHeight() / 2 + g.getFontMetrics().getAscent() / 2 - 2);
+                g.dispose();
+            }
         }
     }
 
-    private static final class CalendarIcon extends JComponent implements Icon {
-        private CalendarIcon() {
-            setPreferredSize(new Dimension(18, 18));
-        }
-
-        @Override
-        public void paintIcon(Component component, Graphics graphics, int x, int y) {
-            paintCalendar(graphics, x, y);
+    private static final class CategoryPill extends JLabel {
+        private CategoryPill() {
+            setOpaque(false);
         }
 
         @Override
         protected void paintComponent(Graphics graphics) {
-            paintCalendar(graphics, 0, 0);
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(getBackground());
+            g.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+            g.dispose();
+            super.paintComponent(graphics);
+        }
+    }
+
+    private static final class RoundedBorder extends AbstractBorder {
+        private final Color color;
+        private final int radius;
+        private final float strokeWidth;
+
+        private RoundedBorder(Color color, int radius) {
+            this(color, radius, 1f);
         }
 
-        private void paintCalendar(Graphics graphics, int x, int y) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.translate(x, y);
-            g2.setColor(UiStyles.ACCENT_BLUE_HOVER);
-            g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2.drawRoundRect(2, 3, 14, 13, 3, 3);
-            g2.drawLine(2, 7, 16, 7);
-            g2.drawLine(6, 1, 6, 5);
-            g2.drawLine(12, 1, 12, 5);
-            g2.dispose();
+        private RoundedBorder(Color color, int radius, float strokeWidth) {
+            this.color = color;
+            this.radius = radius;
+            this.strokeWidth = strokeWidth;
+        }
+
+        @Override
+        public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(color);
+            g.setStroke(new BasicStroke(strokeWidth));
+            float inset = strokeWidth / 2f;
+            g.draw(new RoundRectangle2D.Float(
+                    x + inset,
+                    y + inset,
+                    width - strokeWidth,
+                    height - strokeWidth,
+                    radius,
+                    radius
+            ));
+            g.dispose();
+        }
+
+        @Override
+        public Insets getBorderInsets(Component component) {
+            int inset = (int) Math.ceil(strokeWidth);
+            return new Insets(inset, inset, inset, inset);
+        }
+    }
+
+    private static final class FocusOutlineBorder extends AbstractBorder {
+        private final Border delegate;
+
+        private FocusOutlineBorder(Border delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+            if (delegate != null) {
+                delegate.paintBorder(component, graphics, x, y, width, height);
+            }
+            if (component.hasFocus()) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(BLUE);
+                g.setStroke(new BasicStroke(2f));
+                g.drawRoundRect(x + 2, y + 2, Math.max(0, width - 5), Math.max(0, height - 5), 8, 8);
+                g.dispose();
+            }
+        }
+
+        @Override
+        public Insets getBorderInsets(Component component) {
+            return delegate == null ? new Insets(2, 2, 2, 2) : delegate.getBorderInsets(component);
+        }
+    }
+
+    private static final class PrimaryButton extends JButton {
+        private PrimaryButton(String text) {
+            super(text);
+            setOpaque(false);
+            setContentAreaFilled(false);
+            setFocusPainted(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(isEnabled() ? BLUE : new Color(0x8FA8EA));
+            g.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
+            g.dispose();
+            super.paintComponent(graphics);
+        }
+    }
+
+    private static final class CalendarIcon implements Icon {
+        @Override
+        public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.translate(x, y);
+            g.setColor(BLUE);
+            g.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.drawRoundRect(2, 3, 16, 15, 3, 3);
+            g.drawLine(2, 8, 18, 8);
+            g.drawLine(6, 1, 6, 5);
+            g.drawLine(14, 1, 14, 5);
+            g.dispose();
         }
 
         @Override
         public int getIconWidth() {
-            return 18;
+            return 20;
         }
 
         @Override
         public int getIconHeight() {
-            return 18;
+            return 20;
         }
     }
 
     private static final class InfoIcon extends JComponent {
         private InfoIcon() {
-            setPreferredSize(new Dimension(24, 24));
+            setPreferredSize(new Dimension(20, 20));
+            setMinimumSize(new Dimension(20, 20));
         }
 
         @Override
         protected void paintComponent(Graphics graphics) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            int diameter = Math.min(24, Math.min(getWidth(), getHeight()));
-            int x = (getWidth() - diameter) / 2;
-            int y = (getHeight() - diameter) / 2;
-            int centerX = x + diameter / 2;
-            int centerY = y + diameter / 2;
-            g2.setColor(UiStyles.ACCENT_BLUE);
-            g2.fillOval(x, y, diameter, diameter);
-            g2.setColor(Color.WHITE);
-            g2.setFont(new Font("SansSerif", Font.BOLD, 15));
-            FontMetrics metrics = g2.getFontMetrics();
-            String info = "i";
-            int baseline = centerY + (metrics.getAscent() - metrics.getDescent()) / 2;
-            g2.drawString(info, centerX - metrics.stringWidth(info) / 2, baseline);
-            g2.dispose();
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(BLUE);
+            g.setStroke(new BasicStroke(1.6f));
+            g.drawOval(2, 2, 16, 16);
+            g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+            FontMetrics metrics = g.getFontMetrics();
+            g.drawString("i", (getWidth() - metrics.stringWidth("i")) / 2,
+                    (getHeight() + metrics.getAscent() - metrics.getDescent()) / 2);
+            g.dispose();
         }
     }
 }

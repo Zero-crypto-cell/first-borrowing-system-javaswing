@@ -16,6 +16,13 @@ import java.awt.geom.RoundRectangle2D;
 import java.util.List;
 
 public final class UiStyles {
+    public static final int SPACE_4 = 4;
+    public static final int SPACE_8 = 8;
+    public static final int SPACE_12 = 12;
+    public static final int PAGE_PADDING = 16;
+    public static final int CARD_PADDING = 20;
+    public static final int DIALOG_PADDING = 24;
+
     public static final Color APP_BG = new Color(241, 245, 249);
     public static final Color CARD_BG = Color.WHITE;
     public static final Color HEADER_NAVY = new Color(15, 23, 42);
@@ -94,6 +101,39 @@ public final class UiStyles {
                 g2.setColor(outline);
                 g2.setStroke(new BasicStroke(1.2f));
                 g2.draw(shape);
+                g2.dispose();
+            }
+
+            @Override
+            public Insets getBorderInsets(Component component) {
+                return new Insets(1, 1, 1, 1);
+            }
+
+            @Override
+            public Insets getBorderInsets(Component component, Insets insets) {
+                insets.set(1, 1, 1, 1);
+                return insets;
+            }
+        };
+    }
+
+    public static Border roundedOutlineBorder(Color outline, int radius) {
+        return new AbstractBorder() {
+            @Override
+            public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+                Graphics2D g2 = (Graphics2D) graphics.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+                g2.setColor(outline);
+                g2.setStroke(new BasicStroke(1.2f));
+                g2.draw(new RoundRectangle2D.Float(
+                        x + 0.6f,
+                        y + 0.6f,
+                        Math.max(0, width - 1.2f),
+                        Math.max(0, height - 1.2f),
+                        radius,
+                        radius
+                ));
                 g2.dispose();
             }
 

@@ -1,6 +1,7 @@
 package service;
 
 import model.BorrowRequest;
+import model.BorrowRequest.ReturnCondition;
 import model.Item;
 import model.Role;
 import model.RequestStatusCounts;
@@ -12,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -336,27 +338,24 @@ final class BorrowRequestService {
         }
     }
 
-    public void recordReturn(int requestId) {
-        recordReturn(requestId, "");
-    }
+    public void recordReturn(int requestId, ReturnCondition returnCondition, String returnNote) {
+        if (returnCondition == null) {
+            throw new IllegalArgumentException("Select the returned item's condition.");
+        }
+        String cleanedNote = returnNote == null ? "" : returnNote.trim();
+        if (cleanedNote.length() > 255) {
+            throw new IllegalArgumentException("Return note must be 255 characters or fewer.");
+        }
+        if (returnCondition != ReturnCondition.GOOD && cleanedNote.isBlank()) {
+            throw new IllegalArgumentException("A note is required for damaged or missing-parts returns.");
+        }
 
-    public void recordReturn(int requestId, String adminNote) {
-        recordReturn(requestId, adminNote, false);
-    }
-
-    public void recordReturn(int requestId, boolean itemBroken) {
-        String returnCondition = itemBroken
-                ? "Returned in broken condition"
-                : "Returned in good condition";
-        recordReturn(requestId, returnCondition, itemBroken);
-    }
-
-    private void recordReturn(int requestId, String adminNote, boolean itemBroken) {
         String selectReq = "SELECT item_id, quantity, status FROM borrow_requests WHERE id = ?";
         String selectItem = "SELECT total_quantity, available_quantity, condition FROM items WHERE id = ?";
         String updateItem = "UPDATE items SET available_quantity = ? WHERE id = ?";
-        String updateReq = "UPDATE borrow_requests SET status = 'RETURNED', return_date = ?, admin_note = ? WHERE id = ?";
-        String cleanedNote = adminNote == null ? "" : adminNote.trim();
+        String updateReq = "UPDATE borrow_requests SET status = 'RETURNED', return_date = ?, "
+                + "return_timestamp = ?, return_condition = ?, return_note = ? WHERE id = ?";
+        String returnedAt = Instant.now().toString();
 
         try (Connection conn = connect()) {
             conn.setAutoCommit(false);
@@ -391,7 +390,9 @@ final class BorrowRequestService {
                         int avail = rs.getInt("available_quantity");
                         Item.Condition cond = Item.Condition.fromString(rs.getString("condition"));
                         int maxBorrowable = cond == Item.Condition.GOOD ? total : 0;
-                        int restored = itemBroken ? avail : Math.min(maxBorrowable, avail + qty);
+                        int restored = returnCondition == ReturnCondition.GOOD
+                                ? Math.min(maxBorrowable, avail + qty)
+                                : avail;
 
                         try (PreparedStatement ups = conn.prepareStatement(updateItem)) {
                             ups.setInt(1, restored);
@@ -403,8 +404,10 @@ final class BorrowRequestService {
 
                 try (PreparedStatement ps = conn.prepareStatement(updateReq)) {
                     ps.setString(1, LocalDate.now().toString());
-                    ps.setString(2, cleanedNote);
-                    ps.setInt(3, requestId);
+                    ps.setString(2, returnedAt);
+                    ps.setString(3, returnCondition.name());
+                    ps.setString(4, cleanedNote);
+                    ps.setInt(5, requestId);
                     ps.executeUpdate();
                 }
 
@@ -426,7 +429,8 @@ final class BorrowRequestService {
 
     private List<BorrowRequest> queryRequests(String whereAndOrderClause, String borrowerName) {
         String sql = "SELECT r.id AS req_id, r.borrower_name, r.quantity, r.room_lab, "
-                + "r.request_date, r.borrow_date, r.due_date, r.return_date, r.admin_note, r.status, "
+                + "r.request_date, r.borrow_date, r.due_date, r.return_date, r.return_timestamp, "
+                + "r.return_condition, r.return_note, r.admin_note, r.status, "
                 + "i.id AS item_id, i.name AS item_name, i.category AS item_category, "
                 + "i.total_quantity, i.available_quantity, i.condition, i.item_note "
                 + "FROM borrow_requests r "
@@ -465,6 +469,24 @@ final class BorrowRequestService {
                     if (retDate != null && !retDate.isBlank()) {
                         req.setReturnDate(LocalDate.parse(retDate));
                     }
+                    String returnCondition = rs.getString("return_condition");
+                    ReturnCondition parsedCondition = null;
+                    if (returnCondition != null && !returnCondition.isBlank()) {
+                        try {
+                            parsedCondition = ReturnCondition.valueOf(returnCondition);
+                        } catch (IllegalArgumentException e) {
+                            throw new IllegalStateException(
+                                    "Unknown return condition '" + returnCondition + "' for request #"
+                                            + rs.getInt("req_id") + ".",
+                                    e
+                            );
+                        }
+                    }
+                    req.setReturnDetails(
+                            parsedCondition,
+                            rs.getString("return_note"),
+                            rs.getString("return_timestamp")
+                    );
 
                     list.add(req);
                 }

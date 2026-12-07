@@ -3,186 +3,241 @@ package ui;
 import model.Item;
 
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
 import java.util.function.Consumer;
 
-final class EquipmentCard extends JPanel {
-    private static final Color AVAILABLE_BG = new Color(220, 252, 231);
-    private static final Color AVAILABLE_FG = new Color(21, 128, 61);
-    private static final Color POWER_BG = new Color(254, 243, 199);
-    private static final Color POWER_FG = new Color(217, 119, 6);
+final class EquipmentCard extends JToggleButton {
+    private static final Color BLUE = new Color(0x1D4ED8);
+    private static final Color PALE_BLUE = new Color(0xEFF6FF);
+    private static final Color BORDER = new Color(0xE5E7EB);
+    private static final Color AMBER = new Color(0xB45309);
+    private static final Color RED = new Color(0xB91C1C);
 
     private final Item item;
-    private final Consumer<Item> onSelect;
+    private final boolean selectable;
+    private final JLabel selectedCheck = new JLabel(new CheckIcon());
 
-    EquipmentCard(Item item, boolean selected, Consumer<Item> onSelect) {
-        super(new BorderLayout(0, 4));
+    EquipmentCard(Item item, boolean selected, Consumer<Item> onSelect, Consumer<String> moveFocus) {
         this.item = item;
-        this.onSelect = onSelect;
+        int available = item.getCondition() == Item.Condition.GOOD ? item.getAvailableQuantity() : 0;
+        selectable = available > 0;
+
+        setLayout(new BorderLayout());
         setOpaque(false);
-        setBorder(UiStyles.roundedCardBorder(
-                UiStyles.CARD_BG,
-                selected ? UiStyles.ACCENT_BLUE_HOVER : UiStyles.BORDER_SUBTLE,
-                14
-        ));
-        setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        setContentAreaFilled(false);
+        setFocusPainted(false);
+        setBorder(new EmptyBorder(16, 16, 16, 16));
+        setPreferredSize(new Dimension(250, 96));
+        setMinimumSize(new Dimension(250, 96));
+        setCursor(Cursor.getPredefinedCursor(selectable ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+        setSelected(selected);
+        setEnabled(selectable);
+        setFocusable(selectable);
+        getAccessibleContext().setAccessibleName(item.getName());
+        getAccessibleContext().setAccessibleDescription(accessibleDescription(item, available));
 
-        JPanel content = new JPanel(new BorderLayout(0, 2));
+        JPanel content = new JPanel(new BorderLayout(0, 9));
         content.setOpaque(false);
-        content.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 8));
 
+        JPanel titleRow = new JPanel(new BorderLayout(10, 0));
+        titleRow.setOpaque(false);
+        JLabel itemIcon = new JLabel(new EquipmentIcon());
+        itemIcon.setPreferredSize(new Dimension(36, 36));
         JLabel name = new JLabel(item.getName());
-        name.setFont(UiStyles.FONT_BOLD.deriveFont(12f));
-        name.setForeground(UiStyles.TEXT_PRIMARY);
+        name.setFont(new Font("SansSerif", Font.BOLD, 15));
+        name.setForeground(selectable ? new Color(0x111827) : new Color(0x6B7280));
         name.setToolTipText(item.getName());
-        content.add(name, BorderLayout.NORTH);
+        titleRow.add(itemIcon, BorderLayout.WEST);
+        titleRow.add(name, BorderLayout.CENTER);
+        selectedCheck.setPreferredSize(new Dimension(18, 18));
+        selectedCheck.setVisible(selected);
+        titleRow.add(selectedCheck, BorderLayout.EAST);
 
-        JPanel categoryRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        categoryRow.setOpaque(false);
-        categoryRow.add(categoryPill(item.getCategory()));
-        content.add(categoryRow, BorderLayout.CENTER);
+        JPanel metadata = new JPanel(new BorderLayout(8, 0));
+        metadata.setOpaque(false);
+        JLabel category = new JLabel(item.getCategory() == null ? "" : item.getCategory());
+        category.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        category.setForeground(new Color(0x6B7280));
+        metadata.add(category, BorderLayout.WEST);
 
-        JPanel stockRow = new JPanel(new BorderLayout(8, 0));
-        stockRow.setOpaque(false);
-        JPanel stock = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        stock.setOpaque(false);
-        stock.add(new StockIcon());
-        JLabel stockText = new JLabel("Stock: " + item.getAvailableQuantity() + " / " + item.getTotalQuantity());
-        stockText.setFont(UiStyles.FONT_SMALL);
-        stockText.setForeground(UiStyles.TEXT_SECONDARY);
-        stock.add(stockText);
-        stockRow.add(stock, BorderLayout.WEST);
-        stockRow.add(availabilityPill(), BorderLayout.EAST);
-        content.add(stockRow, BorderLayout.SOUTH);
+        JLabel stock = new JLabel();
+        stock.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        if (available == 0) {
+            stock.setText("Unavailable");
+            stock.setFont(new Font("SansSerif", Font.BOLD, 13));
+            stock.setForeground(RED);
+        } else if (available <= 2) {
+            stock.setText("Only " + available + " left");
+            stock.setFont(new Font("SansSerif", Font.BOLD, 13));
+            stock.setForeground(AMBER);
+        } else {
+            stock.setText(available + " in stock");
+            stock.setForeground(new Color(0x6B7280));
+        }
+        metadata.add(stock, BorderLayout.EAST);
+        content.add(titleRow, BorderLayout.CENTER);
+        content.add(metadata, BorderLayout.SOUTH);
         add(content, BorderLayout.CENTER);
 
-        installSelectionListeners(this);
-        setSelected(selected);
+        addActionListener(e -> onSelect.accept(item));
+        installMouseForwarding(this);
+        installArrowBindings(moveFocus);
+        getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "select-item");
+        getActionMap().put("select-item", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                doClick();
+            }
+        });
     }
 
     Item item() {
         return item;
     }
 
-    void setSelected(boolean selected) {
-        setBorder(UiStyles.roundedCardBorder(
-                UiStyles.CARD_BG,
-                selected ? UiStyles.ACCENT_BLUE_HOVER : UiStyles.BORDER_SUBTLE,
-                14
-        ));
+    boolean isSelectable() {
+        return selectable;
+    }
+
+    @Override
+    public void setSelected(boolean selected) {
+        super.setSelected(selected);
+        selectedCheck.setVisible(selected);
         repaint();
     }
 
-    private JComponent categoryPill(String categoryName) {
-        boolean power = "Power".equalsIgnoreCase(categoryName);
-        JLabel pill = new JLabel(categoryName);
-        pill.setFont(UiStyles.FONT_SMALL.deriveFont(Font.BOLD, 10f));
-        pill.setForeground(power ? POWER_FG : UiStyles.ACCENT_BLUE_HOVER);
-        pill.setBorder(BorderFactory.createEmptyBorder(1, 8, 1, 8));
-        pill.setOpaque(false);
-        JPanel wrapper = new PillPanel(power ? POWER_BG : new Color(219, 234, 254));
-        wrapper.setLayout(new BorderLayout());
-        wrapper.add(pill);
-        return wrapper;
+    @Override
+    protected void paintComponent(Graphics graphics) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        Color background = !selectable ? new Color(0xF9FAFB) : isSelected() ? PALE_BLUE : Color.WHITE;
+        g.setColor(background);
+        g.fill(new RoundRectangle2D.Float(1, 1, getWidth() - 3, getHeight() - 3, 12, 12));
+        g.dispose();
+        super.paintComponent(graphics);
     }
 
-    private JPanel availabilityPill() {
-        boolean available = item.getCondition() == Item.Condition.GOOD && item.getAvailableQuantity() > 0;
-        JPanel pill = new PillPanel(available ? AVAILABLE_BG : new Color(241, 245, 249));
-        pill.setLayout(new FlowLayout(FlowLayout.CENTER, 4, 0));
-        if (available) {
-            pill.add(new AvailabilityIcon());
+    @Override
+    protected void paintBorder(Graphics graphics) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        boolean selected = isSelected();
+        g.setColor(selected ? BLUE : BORDER);
+        g.setStroke(new BasicStroke(selected ? 2f : 1f));
+        float inset = selected ? 1.5f : 1f;
+        g.draw(new RoundRectangle2D.Float(
+                inset, inset, getWidth() - inset * 2 - 1, getHeight() - inset * 2 - 1, 12, 12
+        ));
+        if (hasFocus()) {
+            g.setColor(BLUE);
+            g.setStroke(new BasicStroke(2f));
+            g.draw(new RoundRectangle2D.Float(
+                    0.75f, 0.75f, getWidth() - 2.5f, getHeight() - 2.5f, 13, 13
+            ));
         }
-        JLabel label = new JLabel(available ? "Available" : "Out of Stock");
-        label.setFont(new Font("SansSerif", Font.BOLD, 9));
-        label.setForeground(available ? AVAILABLE_FG : UiStyles.TEXT_MUTED);
-        pill.add(label);
-        return pill;
+        g.dispose();
     }
 
-    private void installSelectionListeners(Component component) {
-        component.addMouseListener(new MouseAdapter() {
+    private void installArrowBindings(Consumer<String> moveFocus) {
+        bindArrow("LEFT", moveFocus);
+        bindArrow("RIGHT", moveFocus);
+        bindArrow("UP", moveFocus);
+        bindArrow("DOWN", moveFocus);
+    }
+
+    private void bindArrow(String key, Consumer<String> moveFocus) {
+        String actionKey = "move-" + key.toLowerCase();
+        getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("pressed " + key), actionKey);
+        getActionMap().put(actionKey, new AbstractAction() {
             @Override
-            public void mouseClicked(MouseEvent event) {
-                if (SwingUtilities.isLeftMouseButton(event)) {
-                    onSelect.accept(item);
-                }
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                moveFocus.accept(key);
             }
         });
-        if (component instanceof Container container) {
-            for (Component child : container.getComponents()) {
-                installSelectionListeners(child);
+    }
+
+    private void installMouseForwarding(Component component) {
+        for (Component child : ((Container) component).getComponents()) {
+            child.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent event) {
+                    if (isEnabled()) {
+                        doClick();
+                    }
+                }
+            });
+            if (child instanceof Container container) {
+                installMouseForwarding(container);
             }
         }
     }
 
-    private static final class PillPanel extends JPanel {
-        private final Color fill;
+    private static String accessibleDescription(Item item, int available) {
+        String category = item.getCategory() == null ? "" : item.getCategory() + ", ";
+        return category + (available == 0 ? "Unavailable" : available + " in stock");
+    }
 
-        private PillPanel(Color fill) {
-            this.fill = fill;
-            setOpaque(false);
+    private static final class EquipmentIcon implements Icon {
+        @Override
+        public int getIconWidth() {
+            return 36;
         }
 
         @Override
-        protected void paintComponent(Graphics graphics) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(fill);
-            g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
-            g2.dispose();
-            super.paintComponent(graphics);
+        public int getIconHeight() {
+            return 36;
+        }
+
+        @Override
+        public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(new Color(0xDBEAFE));
+            g.fillRoundRect(x, y, 36, 36, 9, 9);
+            g.setColor(BLUE);
+            g.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            int left = x + 9;
+            int right = x + 27;
+            int top = y + 13;
+            int peak = y + 8;
+            int bottom = y + 24;
+            int center = x + 18;
+            g.drawLine(center, peak, right, top);
+            g.drawLine(right, top, right, bottom);
+            g.drawLine(right, bottom, center, y + 29);
+            g.drawLine(center, y + 29, left, bottom);
+            g.drawLine(left, bottom, left, top);
+            g.drawLine(left, top, center, peak);
+            g.drawLine(center, peak, center, y + 19);
+            g.dispose();
         }
     }
 
-    private static final class StockIcon extends JComponent {
-        private StockIcon() {
-            setPreferredSize(new Dimension(15, 15));
-            setOpaque(false);
+    private static final class CheckIcon implements Icon {
+        @Override
+        public int getIconWidth() {
+            return 18;
         }
 
         @Override
-        protected void paintComponent(Graphics graphics) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(UiStyles.TEXT_SECONDARY);
-            g2.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            Path2D box = new Path2D.Float();
-            box.moveTo(2, 5);
-            box.lineTo(7.5, 2);
-            box.lineTo(13, 5);
-            box.lineTo(13, 12);
-            box.lineTo(7.5, 15);
-            box.lineTo(2, 12);
-            box.closePath();
-            g2.draw(box);
-            g2.draw(new java.awt.geom.Line2D.Float(2, 5, 7.5f, 8));
-            g2.draw(new java.awt.geom.Line2D.Float(13, 5, 7.5f, 8));
-            g2.draw(new java.awt.geom.Line2D.Float(7.5f, 8, 7.5f, 15));
-            g2.dispose();
-        }
-    }
-
-    private static final class AvailabilityIcon extends JComponent {
-        private AvailabilityIcon() {
-            setPreferredSize(new Dimension(13, 13));
-            setOpaque(false);
+        public int getIconHeight() {
+            return 18;
         }
 
         @Override
-        protected void paintComponent(Graphics graphics) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(AVAILABLE_FG);
-            g2.fillOval(0, 0, 13, 13);
-            g2.setColor(Color.WHITE);
-            g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2.draw(new java.awt.geom.Line2D.Float(3, 7, 5.5f, 9.5f));
-            g2.draw(new java.awt.geom.Line2D.Float(5.5f, 9.5f, 10, 4));
-            g2.dispose();
+        public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(BLUE);
+            g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.drawLine(x + 3, y + 9, x + 7, y + 13);
+            g.drawLine(x + 7, y + 13, x + 15, y + 4);
+            g.dispose();
         }
     }
 }

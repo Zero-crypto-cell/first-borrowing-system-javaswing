@@ -1,6 +1,8 @@
 package service;
 
 import model.BorrowRequest;
+import model.BorrowRequest.ReturnCondition;
+import model.AdminActivityEntry;
 import model.Item;
 import model.Role;
 import model.RequestStatusCounts;
@@ -22,6 +24,7 @@ import java.util.List;
 public class BorrowingSystem {
     private final InventoryService inventory = new InventoryService();
     private final BorrowRequestService requests = new BorrowRequestService();
+    private final ActivityLogService activityLog = new ActivityLogService();
 
     public static final class KpiSummary {
         public final int availableUnits;
@@ -212,6 +215,20 @@ public class BorrowingSystem {
         return requests.getHistory();
     }
 
+    public List<BorrowRequest> getReturnedRecords() {
+        return requests.getHistory().stream()
+                .filter(request -> request.getStatus() == BorrowRequest.Status.RETURNED)
+                .toList();
+    }
+
+    public List<AdminActivityEntry> getActivityLog() {
+        return activityLog.getEntries();
+    }
+
+    public void logActivity(String adminUsername, String action, Integer requestId, String details) {
+        activityLog.log(adminUsername, action, requestId, details);
+    }
+
     public List<BorrowRequest> getRequestsByBorrower(String borrowerName) {
         return requests.getRequestsByBorrower(borrowerName);
     }
@@ -232,16 +249,8 @@ public class BorrowingSystem {
         requests.reject(requestId, adminNote);
     }
 
-    public void recordReturn(int requestId) {
-        requests.recordReturn(requestId);
-    }
-
-    public void recordReturn(int requestId, String adminNote) {
-        requests.recordReturn(requestId, adminNote);
-    }
-
-    public void recordReturn(int requestId, boolean itemBroken) {
-        requests.recordReturn(requestId, itemBroken);
+    public void recordReturn(int requestId, ReturnCondition condition, String note) {
+        requests.recordReturn(requestId, condition, note);
     }
 
     public void exportDatabaseSnapshot(Path destination) {

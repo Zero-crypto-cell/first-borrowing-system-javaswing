@@ -258,8 +258,10 @@ final class InventoryService {
     }
 
     public void removeItem(int id) {
-        String checkBorrowedSql = "SELECT COUNT(*) FROM borrow_requests "
-                + "WHERE item_id = ? AND status IN ('PENDING', 'APPROVED')";
+        String checkBorrowedSql = "SELECT "
+                + "COUNT(CASE WHEN status = 'APPROVED' THEN 1 END) AS active_count, "
+                + "COUNT(CASE WHEN status = 'PENDING' THEN 1 END) AS pending_count "
+                + "FROM borrow_requests WHERE item_id = ?";
         String deleteSql = "DELETE FROM items WHERE id = ?";
 
         try (Connection conn = connect()) {
@@ -268,9 +270,13 @@ final class InventoryService {
                 try (PreparedStatement ps = conn.prepareStatement(checkBorrowedSql)) {
                     ps.setInt(1, id);
                     try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next() && rs.getInt(1) > 0) {
-                            throw new IllegalStateException(
-                                    "Cannot remove an item with active borrows or pending requests.");
+                        if (rs.next()) {
+                            if (rs.getInt("active_count") > 0) {
+                                throw new IllegalStateException("This item has active borrows");
+                            }
+                            if (rs.getInt("pending_count") > 0) {
+                                throw new IllegalStateException("This item has pending requests");
+                            }
                         }
                     }
                 }

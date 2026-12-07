@@ -9,7 +9,12 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
-import java.awt.geom.Path2D;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import javax.swing.table.DefaultTableModel;
+import java.util.List;
 
 public class InstructorRequestPanel extends JPanel {
     private static final String STEP_ITEM = "item";
@@ -23,22 +28,19 @@ public class InstructorRequestPanel extends JPanel {
     private BorrowRequestDetailsPanel detailsStep;
     private BorrowRequestReviewPanel reviewStep;
     private StepProgressBar stepProgressBar;
-    private StatusSummaryCard pendingStatusCard;
-    private StatusSummaryCard approvedStatusCard;
-    private StatusSummaryCard rejectedStatusCard;
-    private JLabel selectionSummaryLabel;
-    private JLabel feedbackLabel;
-    private JButton backButton;
-    private JButton nextButton;
-    private JButton submitButton;
-    private JPanel stickyActionBar;
+    private StatusCountChip pendingStatusChip;
+    private StatusCountChip approvedStatusChip;
+    private StatusCountChip rejectedStatusChip;
     private int currentStep = 1;
 
     public InstructorRequestPanel(BorrowingSystem system) {
-        super(new BorderLayout(10, 10));
+        super(new BorderLayout(UiStyles.SPACE_12, UiStyles.SPACE_12));
         this.system = system;
-        setBackground(UiStyles.APP_BG);
-        setBorder(BorderFactory.createEmptyBorder(10, 12, 12, 12));
+        setBackground(new Color(0xF3F4F6));
+        setBorder(BorderFactory.createEmptyBorder(
+                UiStyles.PAGE_PADDING, UiStyles.PAGE_PADDING,
+                UiStyles.PAGE_PADDING, UiStyles.PAGE_PADDING
+        ));
         buildUI();
         addComponentListener(new ComponentAdapter() {
             @Override
@@ -52,7 +54,6 @@ public class InstructorRequestPanel extends JPanel {
     public void refreshAll() {
         refreshItems();
         refreshRequestStatusCounts();
-        updateSelectionSummary();
     }
 
     public void refreshItems() {
@@ -62,17 +63,16 @@ public class InstructorRequestPanel extends JPanel {
     }
 
     public void refreshRequestStatusCounts() {
-        if (pendingStatusCard == null) {
+        if (pendingStatusChip == null) {
             return;
         }
         RequestStatusCounts counts = system.getRequestStatusCounts();
-        pendingStatusCard.setCount(counts.pending());
-        approvedStatusCard.setCount(counts.approved());
-        rejectedStatusCard.setCount(counts.rejected());
+        pendingStatusChip.setCount(counts.pending());
+        approvedStatusChip.setCount(counts.approved());
+        rejectedStatusChip.setCount(counts.rejected());
     }
 
     private void buildUI() {
-        selectionSummaryLabel = new JLabel("No item selected");
         detailsStep = new BorrowRequestDetailsPanel(
                 this::inputChanged,
                 () -> showStep(1),
@@ -87,9 +87,11 @@ public class InstructorRequestPanel extends JPanel {
                 system,
                 this::itemSelectionChanged,
                 this::inputChanged,
+                this::advanceStep,
                 this::showWarning,
                 this::clearFeedback
         );
+        detailsStep.setSelection(itemCatalog.selectedItem(), itemCatalog.selectedQuantity());
 
         stepCards.setOpaque(false);
         stepCards.add(itemCatalog, STEP_ITEM);
@@ -97,194 +99,158 @@ public class InstructorRequestPanel extends JPanel {
         stepCards.add(reviewStep, STEP_REVIEW);
         add(buildStepHeader(), BorderLayout.NORTH);
         add(stepCards, BorderLayout.CENTER);
-        stickyActionBar = buildStickyActionBar();
-        add(stickyActionBar, BorderLayout.SOUTH);
         showStep(1);
     }
 
     private JPanel buildStepHeader() {
-        JPanel header = new JPanel(new BorderLayout(0, 7));
-        header.setBackground(UiStyles.APP_BG);
+        JPanel header = new JPanel(new BorderLayout(18, 0));
+        JPanel statusChips = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 3));
+        statusChips.setOpaque(false);
+        pendingStatusChip = new StatusCountChip("pending", new Color(0xB45309));
+        approvedStatusChip = new StatusCountChip("approved", new Color(0x15803D));
+        rejectedStatusChip = new StatusCountChip("rejected", new Color(0xB91C1C));
+        rejectedStatusChip.setToolTipText("View rejection reasons for your requests");
+        rejectedStatusChip.setFocusable(true);
+        rejectedStatusChip.getAccessibleContext().setAccessibleName("Rejected requests; activate to view reasons");
+        javax.swing.border.Border defaultChipBorder = rejectedStatusChip.getBorder();
+        rejectedStatusChip.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent event) {
+                rejectedStatusChip.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createLineBorder(new Color(0x1D4ED8), 2, true),
+                        BorderFactory.createEmptyBorder(5, 8, 5, 8)
+                ));
+            }
 
-        JPanel titleRow = new JPanel(new BorderLayout());
-        titleRow.setBackground(UiStyles.APP_BG);
-
-        JPanel statusCards = new JPanel(new GridLayout(1, 3, 16, 0));
-        statusCards.setOpaque(false);
-        pendingStatusCard = new StatusSummaryCard(
-                "Pending:",
-                RequestStatusIcon.PENDING,
-                UiStyles.STATUS_PENDING_BG,
-                UiStyles.STATUS_PENDING_BORDER,
-                UiStyles.STATUS_PENDING_ICON
-        );
-        approvedStatusCard = new StatusSummaryCard(
-                "Approved:",
-                RequestStatusIcon.APPROVED,
-                UiStyles.STATUS_APPROVED_BG,
-                UiStyles.STATUS_APPROVED_BORDER,
-                UiStyles.STATUS_APPROVED_ICON
-        );
-        rejectedStatusCard = new StatusSummaryCard(
-                "Rejected:",
-                RequestStatusIcon.REJECTED,
-                UiStyles.STATUS_REJECTED_BG,
-                UiStyles.STATUS_REJECTED_BORDER,
-                UiStyles.STATUS_REJECTED_ICON
-        );
-        statusCards.add(pendingStatusCard);
-        statusCards.add(approvedStatusCard);
-        statusCards.add(rejectedStatusCard);
-        titleRow.add(statusCards, BorderLayout.CENTER);
+            @Override
+            public void focusLost(FocusEvent event) {
+                rejectedStatusChip.setBorder(defaultChipBorder);
+            }
+        });
+        installMouseListenerRecursively(rejectedStatusChip, new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                showRejectedReasons();
+            }
+        });
+        rejectedStatusChip.getInputMap(JComponent.WHEN_FOCUSED)
+                .put(KeyStroke.getKeyStroke("ENTER"), "show-rejection-reasons");
+        rejectedStatusChip.getActionMap().put("show-rejection-reasons", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                showRejectedReasons();
+            }
+        });
+        statusChips.add(pendingStatusChip);
+        statusChips.add(approvedStatusChip);
+        statusChips.add(rejectedStatusChip);
 
         stepProgressBar = new StepProgressBar();
-        header.add(titleRow, BorderLayout.NORTH);
-        header.add(stepProgressBar, BorderLayout.SOUTH);
+        JPanel progressArea = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        progressArea.setOpaque(false);
+        progressArea.add(stepProgressBar);
+        header.setOpaque(false);
+        header.add(progressArea, BorderLayout.CENTER);
+        header.add(statusChips, BorderLayout.EAST);
         return header;
     }
 
-    private enum RequestStatusIcon {
-        PENDING,
-        APPROVED,
-        REJECTED
+    private void installMouseListenerRecursively(Component component, MouseAdapter listener) {
+        component.addMouseListener(listener);
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                installMouseListenerRecursively(child, listener);
+            }
+        }
     }
 
-    private static final class StatusSummaryCard extends JPanel {
+    private void showRejectedReasons() {
+        String borrower = JOptionPane.showInputDialog(
+                this,
+                "Enter the requester name used on your borrow request:",
+                "Find Rejected Requests",
+                JOptionPane.QUESTION_MESSAGE
+        );
+        if (borrower == null || borrower.isBlank()) {
+            return;
+        }
+        try {
+            List<BorrowRequest> rejected = system.getRequestsByBorrower(borrower).stream()
+                    .filter(request -> request.getStatus() == BorrowRequest.Status.REJECTED)
+                    .toList();
+            if (rejected.isEmpty()) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        "No rejected requests were found for that name.",
+                        "Request Status",
+                        JOptionPane.INFORMATION_MESSAGE
+                );
+                return;
+            }
+            String[] columns = {"Request #", "Item", "Qty", "Requested", "Rejection reason"};
+            DefaultTableModel model = new DefaultTableModel(columns, 0) {
+                @Override
+                public boolean isCellEditable(int row, int column) {
+                    return false;
+                }
+            };
+            for (BorrowRequest request : rejected) {
+                model.addRow(new Object[]{
+                        request.getId(),
+                        request.getItem().getName(),
+                        request.getQuantity(),
+                        request.getRequestDate(),
+                        request.getAdminNoteDisplay()
+                });
+            }
+            JTable table = new JTable(model);
+            table.setAutoCreateRowSorter(true);
+            table.setFillsViewportHeight(true);
+            table.setPreferredScrollableViewportSize(new Dimension(680, Math.min(280, 38 + rejected.size() * 28)));
+            JOptionPane.showMessageDialog(
+                    this,
+                    new JScrollPane(table),
+                    "Rejected Requests for " + borrower.trim(),
+                    JOptionPane.INFORMATION_MESSAGE
+            );
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Request Status Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private static final class StatusCountChip extends JPanel {
         private final JLabel countLabel = new JLabel("0");
+        private final String status;
+        private final Color countColor;
 
-        private StatusSummaryCard(
-                String labelText,
-                RequestStatusIcon iconType,
-                Color background,
-                Color borderColor,
-                Color iconColor
-        ) {
-            super(new BorderLayout(9, 0));
-            setOpaque(false);
-            setPreferredSize(new Dimension(190, 58));
+        private StatusCountChip(String status, Color countColor) {
+            super(new FlowLayout(FlowLayout.CENTER, 4, 0));
+            this.status = status;
+            this.countColor = countColor;
+            setOpaque(true);
+            setBackground(Color.WHITE);
             setBorder(BorderFactory.createCompoundBorder(
-                    UiStyles.roundedStatusCardBorder(background, borderColor),
-                    BorderFactory.createEmptyBorder(5, 9, 5, 9)
+                    UiStyles.roundedCardBorder(Color.WHITE, new Color(0xD1D5DB), 18),
+                    BorderFactory.createEmptyBorder(6, 9, 6, 9)
             ));
-
-            JPanel iconGroup = new JPanel(new BorderLayout(8, 0));
-            iconGroup.setOpaque(false);
-            StatusIcon icon = new StatusIcon(iconType, iconColor);
-            iconGroup.add(icon, BorderLayout.WEST);
-            JPanel divider = new JPanel();
-            divider.setOpaque(true);
-            divider.setBackground(borderColor);
-            divider.setPreferredSize(new Dimension(1, 32));
-            iconGroup.add(divider, BorderLayout.EAST);
-            add(iconGroup, BorderLayout.WEST);
-
-            JPanel details = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-            details.setOpaque(false);
-            JLabel label = new JLabel(labelText);
-            label.setFont(UiStyles.FONT_BOLD);
-            label.setForeground(UiStyles.TEXT_PRIMARY);
-            countLabel.setFont(new Font("SansSerif", Font.BOLD, 23));
-            countLabel.setForeground(UiStyles.TEXT_PRIMARY);
-            details.add(label);
-            details.add(countLabel);
-            add(details, BorderLayout.CENTER);
+            countLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+            countLabel.setForeground(countColor);
+            JLabel statusLabel = new JLabel(status);
+            statusLabel.setFont(new Font("SansSerif", Font.PLAIN, 12));
+            statusLabel.setForeground(new Color(0x374151));
+            add(countLabel);
+            add(statusLabel);
+            setPreferredSize(new Dimension(status.length() > 7 ? 98 : 88, 34));
         }
 
         private void setCount(int count) {
             countLabel.setText(String.valueOf(count));
+            getAccessibleContext().setAccessibleName(count + " " + status);
         }
-    }
-
-    private static final class StatusIcon extends JComponent {
-        private final RequestStatusIcon type;
-        private final Color color;
-
-        private StatusIcon(RequestStatusIcon type, Color color) {
-            this.type = type;
-            this.color = color;
-            setPreferredSize(new Dimension(30, 30));
-            setMinimumSize(new Dimension(30, 30));
-            setOpaque(false);
-        }
-
-        @Override
-        protected void paintComponent(Graphics graphics) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-            int diameter = Math.min(getWidth(), getHeight()) - 2;
-            int x = (getWidth() - diameter) / 2;
-            int y = (getHeight() - diameter) / 2;
-
-            if (type == RequestStatusIcon.PENDING) {
-                g2.setColor(UiStyles.STATUS_PENDING_BORDER);
-                g2.fillOval(x, y, diameter, diameter);
-                g2.setColor(color);
-                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g2.drawOval(x + 7, y + 7, diameter - 14, diameter - 14);
-                g2.drawLine(x + 14, y + 10, x + 14, y + 15);
-                g2.drawLine(x + 14, y + 15, x + 18, y + 17);
-            } else {
-                g2.setColor(color);
-                g2.fillOval(x, y, diameter, diameter);
-                g2.setColor(Color.WHITE);
-                g2.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                if (type == RequestStatusIcon.APPROVED) {
-                    Path2D check = new Path2D.Float();
-                    check.moveTo(x + 7, y + 15);
-                    check.lineTo(x + 12, y + 20);
-                    check.lineTo(x + 22, y + 9);
-                    g2.draw(check);
-                } else {
-                    g2.drawLine(x + 10, y + 10, x + 20, y + 20);
-                    g2.drawLine(x + 20, y + 10, x + 10, y + 20);
-                }
-            }
-            g2.dispose();
-        }
-    }
-
-    private JPanel buildStickyActionBar() {
-        JPanel bar = new JPanel(new BorderLayout(12, 0));
-        bar.setBackground(UiStyles.CARD_BG);
-        bar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, UiStyles.BORDER_SUBTLE),
-                BorderFactory.createEmptyBorder(8, 10, 4, 10)
-        ));
-
-        selectionSummaryLabel.setFont(UiStyles.FONT_BOLD);
-        selectionSummaryLabel.setForeground(UiStyles.TEXT_PRIMARY);
-        JPanel summaryBlock = new JPanel(new BorderLayout(0, 3));
-        summaryBlock.setBackground(UiStyles.CARD_BG);
-        summaryBlock.add(selectionSummaryLabel, BorderLayout.NORTH);
-
-        feedbackLabel = new JLabel("Choose an item to begin.");
-        feedbackLabel.setFont(UiStyles.FONT_SMALL);
-        feedbackLabel.setForeground(UiStyles.TEXT_MUTED);
-        summaryBlock.add(feedbackLabel, BorderLayout.SOUTH);
-
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 7, 0));
-        actions.setBackground(UiStyles.CARD_BG);
-        backButton = new JButton("Back");
-        nextButton = new JButton("Next");
-        submitButton = new JButton("Submit Request");
-        UiStyles.styleSecondaryButton(backButton);
-        UiStyles.styleSecondaryButton(nextButton);
-        UiStyles.stylePrimaryButton(submitButton);
-        backButton.addActionListener(e -> showStep(currentStep - 1));
-        nextButton.addActionListener(e -> advanceStep());
-        submitButton.addActionListener(e -> submitRequest());
-        actions.add(backButton);
-        actions.add(nextButton);
-        actions.add(submitButton);
-
-        bar.add(summaryBlock, BorderLayout.CENTER);
-        bar.add(actions, BorderLayout.EAST);
-        return bar;
     }
 
     private void itemSelectionChanged(Item item) {
-        updateSelectionSummary();
+        detailsStep.setSelection(item, itemCatalog.selectedQuantity());
         if (currentStep == 3 && selectionIsValid() && detailsStep.hasValidDetails()) {
             updateReviewSummary();
         }
@@ -292,25 +258,13 @@ public class InstructorRequestPanel extends JPanel {
     }
 
     private void inputChanged() {
-        updateSelectionSummary();
+        if (itemCatalog != null && detailsStep != null) {
+            detailsStep.setSelection(itemCatalog.selectedItem(), itemCatalog.selectedQuantity());
+        }
         if (currentStep == 3 && selectionIsValid() && detailsStep.hasValidDetails()) {
             updateReviewSummary();
         }
         updateNavigation();
-    }
-
-    private void updateSelectionSummary() {
-        if (selectionSummaryLabel == null || itemCatalog == null) {
-            return;
-        }
-        Item item = itemCatalog.selectedItem();
-        if (item == null) {
-            selectionSummaryLabel.setText("No item selected");
-            return;
-        }
-        selectionSummaryLabel.setText("Selected: " + item.getName()
-                + "  ·  Qty: " + itemCatalog.selectedQuantity()
-                + "  ·  Available: " + item.getAvailableQuantity());
     }
 
     private boolean selectionIsValid() {
@@ -352,21 +306,15 @@ public class InstructorRequestPanel extends JPanel {
         if (stepProgressBar != null) {
             stepProgressBar.setActiveStep(currentStep);
         }
+        if (currentStep == 2 && detailsStep != null) {
+            detailsStep.onStepOpened();
+        }
         updateNavigation();
     }
 
     private void updateNavigation() {
-        if (backButton == null || itemCatalog == null || detailsStep == null) {
-            return;
-        }
-        boolean validItem = selectionIsValid();
-        boolean validDetails = detailsStep.hasValidDetails();
-        backButton.setVisible(false);
-        nextButton.setVisible(currentStep < 3 && currentStep != 2);
-        submitButton.setVisible(false);
-        nextButton.setEnabled(currentStep == 1 ? validItem : validDetails);
-        if (stickyActionBar != null) {
-            stickyActionBar.setVisible(currentStep == 1);
+        if (itemCatalog != null) {
+            itemCatalog.updateContinueButton();
         }
         revalidate();
     }
@@ -391,14 +339,11 @@ public class InstructorRequestPanel extends JPanel {
                     details.borrowDate()
             );
             refreshRequestStatusCounts();
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Request #" + request.getId() + " for " + request.getQuantity() + " "
-                            + request.getItem().getName() + " was submitted for approval.",
-                    "Request Submitted",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
             resetWizard();
+            itemCatalog.showFeedback(
+                    "Request #" + request.getId() + " submitted for approval.",
+                    new Color(0x15803D)
+            );
         } catch (IllegalArgumentException | IllegalStateException e) {
             reviewStep.showError(e.getMessage());
         }
@@ -410,21 +355,17 @@ public class InstructorRequestPanel extends JPanel {
         refreshItems();
         clearFeedback();
         showStep(1);
-        updateSelectionSummary();
     }
 
     private void showWarning(String message) {
-        setFeedback(message, UiStyles.WARN_BG, UiStyles.WARN_FG);
+        if (itemCatalog != null) {
+            itemCatalog.showFeedback(message, UiStyles.WARN_FG);
+        }
     }
 
     private void clearFeedback() {
-        setFeedback("Choose an item to begin.", UiStyles.CARD_BG, UiStyles.TEXT_MUTED);
-    }
-
-    private void setFeedback(String message, Color background, Color foreground) {
-        feedbackLabel.setText(message);
-        feedbackLabel.setOpaque(true);
-        feedbackLabel.setBackground(background);
-        feedbackLabel.setForeground(foreground);
+        if (itemCatalog != null) {
+            itemCatalog.clearFeedback();
+        }
     }
 }

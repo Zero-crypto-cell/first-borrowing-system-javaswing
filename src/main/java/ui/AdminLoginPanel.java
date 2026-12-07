@@ -9,6 +9,7 @@ import java.awt.*;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 public class AdminLoginPanel extends JPanel {
@@ -17,6 +18,9 @@ public class AdminLoginPanel extends JPanel {
     private JTextField userField;
     private JPasswordField passField;
     private JLabel feedbackBanner;
+    private JButton signInButton;
+    private JButton clearButton;
+    private JButton passwordVisibilityButton;
     private char passwordEcho;
 
     public AdminLoginPanel(BorrowingSystem system, Consumer<User> onLoginSuccess) {
@@ -48,8 +52,6 @@ public class AdminLoginPanel extends JPanel {
         SwingUtilities.invokeLater(() -> userField.requestFocusInWindow());
     }
 
-    private JButton signInButton;
-
     private void buildUI() {
         JPanel card = new JPanel(new GridBagLayout());
         card.setOpaque(true);
@@ -61,22 +63,22 @@ public class AdminLoginPanel extends JPanel {
         int row = 0;
 
         LockBadge badge = new LockBadge();
-        addCardRow(card, badge, row++, GridBagConstraints.NONE, GridBagConstraints.CENTER, 18);
+        addCardRow(card, badge, row++, GridBagConstraints.NONE, GridBagConstraints.CENTER, 16);
 
         JLabel title = new JLabel("Administrator sign in", SwingConstants.CENTER);
         title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 24));
         title.setForeground(UiStyles.TEXT_PRIMARY);
-        addCardRow(card, title, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, 6);
+        addCardRow(card, title, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, UiStyles.SPACE_8);
 
         JLabel subtitle = new JLabel("Manage inventory, requests and return dates.", SwingConstants.CENTER);
         subtitle.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
         subtitle.setForeground(new Color(107, 114, 128));
-        addCardRow(card, subtitle, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, 28);
+        addCardRow(card, subtitle, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, 24);
 
         addCardRow(card, fieldGroup("Username", buildUsernameField()), row++,
-                GridBagConstraints.HORIZONTAL, GridBagConstraints.WEST, 18);
+                GridBagConstraints.HORIZONTAL, GridBagConstraints.WEST, 16);
         addCardRow(card, fieldGroup("Password", buildPasswordField()), row++,
-                GridBagConstraints.HORIZONTAL, GridBagConstraints.WEST, 4);
+                GridBagConstraints.HORIZONTAL, GridBagConstraints.WEST, UiStyles.SPACE_8);
 
         feedbackBanner = new JLabel("", SwingConstants.LEFT);
         feedbackBanner.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
@@ -84,7 +86,7 @@ public class AdminLoginPanel extends JPanel {
         feedbackBanner.setPreferredSize(new Dimension(366, 22));
         feedbackBanner.setMinimumSize(new Dimension(366, 22));
         feedbackBanner.setMaximumSize(new Dimension(366, 22));
-        addCardRow(card, feedbackBanner, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.WEST, 10);
+        addCardRow(card, feedbackBanner, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.WEST, UiStyles.SPACE_8);
 
         signInButton = new RoundedButton("Sign in", UiStyles.ACCENT_BLUE_HOVER);
         signInButton.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 15));
@@ -93,25 +95,25 @@ public class AdminLoginPanel extends JPanel {
         signInButton.setMinimumSize(new Dimension(366, 48));
         signInButton.setMaximumSize(new Dimension(366, 48));
         signInButton.addActionListener(event -> login());
-        addCardRow(card, signInButton, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, 8);
+        addCardRow(card, signInButton, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, UiStyles.SPACE_8);
 
-        JButton clearButton = new JButton("Clear form");
+        clearButton = new JButton("Clear form");
         clearButton.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
         clearButton.setForeground(new Color(75, 85, 99));
         clearButton.setContentAreaFilled(false);
         clearButton.setFocusPainted(true);
         clearButton.setBorder(BorderFactory.createEmptyBorder(7, 12, 7, 12));
         clearButton.addActionListener(event -> resetForm());
-        addCardRow(card, clearButton, row++, GridBagConstraints.NONE, GridBagConstraints.CENTER, 18);
+        addCardRow(card, clearButton, row++, GridBagConstraints.NONE, GridBagConstraints.CENTER, 16);
 
         JSeparator separator = new JSeparator();
         separator.setForeground(new Color(229, 231, 235));
-        addCardRow(card, separator, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, 14);
+        addCardRow(card, separator, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, 12);
 
         JLabel authorized = new JLabel("Authorized CCS lab staff only.", SwingConstants.CENTER);
         authorized.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
         authorized.setForeground(new Color(107, 114, 128));
-        addCardRow(card, authorized, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, 4);
+        addCardRow(card, authorized, row++, GridBagConstraints.HORIZONTAL, GridBagConstraints.CENTER, UiStyles.SPACE_8);
 
         JLabel instructorHint = new JLabel(
                 "<html><span style='color:#6B7280'>Instructors: use the </span>"
@@ -168,25 +170,25 @@ public class AdminLoginPanel extends JPanel {
         passField.setToolTipText("Enter admin password");
         passwordEcho = passField.getEchoChar();
 
-        JButton visibilityButton = new JButton(new EyeIcon(false));
-        visibilityButton.getAccessibleContext().setAccessibleName("Show password");
-        visibilityButton.setToolTipText("Show password");
-        visibilityButton.setFocusPainted(true);
-        visibilityButton.setContentAreaFilled(false);
-        visibilityButton.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
-        visibilityButton.setPreferredSize(new Dimension(44, 46));
-        visibilityButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        visibilityButton.addActionListener(event -> {
+        passwordVisibilityButton = new JButton(new EyeIcon(false));
+        passwordVisibilityButton.getAccessibleContext().setAccessibleName("Show password");
+        passwordVisibilityButton.setToolTipText("Show password");
+        passwordVisibilityButton.setFocusPainted(true);
+        passwordVisibilityButton.setContentAreaFilled(false);
+        passwordVisibilityButton.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+        passwordVisibilityButton.setPreferredSize(new Dimension(44, 48));
+        passwordVisibilityButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        passwordVisibilityButton.addActionListener(event -> {
             boolean showPassword = passField.getEchoChar() != 0;
             passField.setEchoChar(showPassword ? (char) 0 : passwordEcho);
-            visibilityButton.setIcon(new EyeIcon(showPassword));
-            visibilityButton.setToolTipText(showPassword ? "Hide password" : "Show password");
-            visibilityButton.getAccessibleContext().setAccessibleName(
+            passwordVisibilityButton.setIcon(new EyeIcon(showPassword));
+            passwordVisibilityButton.setToolTipText(showPassword ? "Hide password" : "Show password");
+            passwordVisibilityButton.getAccessibleContext().setAccessibleName(
                     showPassword ? "Hide password" : "Show password"
             );
         });
 
-        return wrapInput(passField, visibilityButton);
+        return wrapInput(passField, passwordVisibilityButton);
     }
 
     private JPanel fieldGroup(String labelText, JComponent input) {
@@ -241,22 +243,69 @@ public class AdminLoginPanel extends JPanel {
     }
 
     private void login() {
+        if (!signInButton.isEnabled()) {
+            return;
+        }
         String username = userField.getText();
         String password = new String(passField.getPassword());
-
-        try {
-            User user = system.login(username, password);
-            if (user == null) {
-                feedbackBanner.setText("Incorrect username or password.");
-                passField.setText("");
-                passField.requestFocusInWindow();
-                return;
+        setLoginInProgress(true);
+        showFeedback("Signing in...", new Color(107, 114, 128));
+        new SwingWorker<User, Void>() {
+            @Override
+            protected User doInBackground() {
+                User user = system.login(username, password);
+                if (user != null) {
+                    system.logActivity(user.getUsername(), "LOGIN", null, "Successful administrator sign-in.");
+                }
+                return user;
             }
-            resetForm();
-            onLoginSuccess.accept(user);
-        } catch (IllegalArgumentException | IllegalStateException ex) {
-            feedbackBanner.setText(ex.getMessage());
-        }
+
+            @Override
+            protected void done() {
+                setLoginInProgress(false);
+                try {
+                    User user = get();
+                    if (user == null) {
+                        showFeedback("Incorrect username or password.", new Color(185, 28, 28));
+                        passField.setText("");
+                        passField.requestFocusInWindow();
+                        return;
+                    }
+                    resetForm();
+                    try {
+                        onLoginSuccess.accept(user);
+                    } catch (RuntimeException ex) {
+                        showFeedback("Unable to open the administrator dashboard: " + errorMessage(ex),
+                                new Color(185, 28, 28));
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    showFeedback("Sign in was interrupted. Please try again.", new Color(185, 28, 28));
+                } catch (ExecutionException ex) {
+                    showFeedback("Unable to complete sign in: " + errorMessage(ex.getCause()),
+                            new Color(185, 28, 28));
+                }
+            }
+        }.execute();
+    }
+
+    private void setLoginInProgress(boolean inProgress) {
+        signInButton.setEnabled(!inProgress);
+        clearButton.setEnabled(!inProgress);
+        passwordVisibilityButton.setEnabled(!inProgress);
+        userField.setEnabled(!inProgress);
+        passField.setEnabled(!inProgress);
+    }
+
+    private void showFeedback(String message, Color color) {
+        feedbackBanner.setText(message);
+        feedbackBanner.setForeground(color);
+    }
+
+    private String errorMessage(Throwable error) {
+        return error == null || error.getMessage() == null || error.getMessage().isBlank()
+                ? "Please try again."
+                : error.getMessage();
     }
 
     private static final class RoundedOutlineBorder extends AbstractBorder {

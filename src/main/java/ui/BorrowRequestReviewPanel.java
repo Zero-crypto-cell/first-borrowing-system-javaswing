@@ -3,13 +3,22 @@ package ui;
 import model.Item;
 
 import javax.swing.*;
+import javax.swing.border.AbstractBorder;
+import javax.swing.border.Border;
+import javax.swing.plaf.basic.BasicCheckBoxUI;
 import java.awt.*;
-import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
 import java.time.format.DateTimeFormatter;
 import java.util.function.Consumer;
 
 final class BorrowRequestReviewPanel extends JPanel {
-    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("MMMM dd, yyyy");
+    private static final Color BLUE = new Color(0x1D4ED8);
+    private static final Color PALE_BLUE = new Color(0xEFF6FF);
+    private static final Color BORDER = new Color(0xE5E7EB);
+    private static final Color TEXT = new Color(0x111827);
+    private static final Color MUTED = new Color(0x4B5563);
+    private static final Color RED = new Color(0xB91C1C);
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("MMM d, yyyy");
 
     private final Runnable onBack;
     private final Runnable onSubmit;
@@ -20,9 +29,9 @@ final class BorrowRequestReviewPanel extends JPanel {
     private final JLabel requesterValue = valueLabel();
     private final JLabel roomValue = valueLabel();
     private final JLabel borrowDateValue = valueLabel();
-    private final JButton submitButton = new JButton("Submit Request");
-    private final JCheckBox confirmation = new JCheckBox("I confirm that the information provided is correct.");
-    private final JLabel errorLabel = new JLabel();
+    private final JButton submitButton = new PrimaryButton("Submit request");
+    private final JCheckBox confirmation = new JCheckBox();
+    private final JLabel errorLabel = new JLabel(" ");
 
     BorrowRequestReviewPanel(
             Runnable onBack,
@@ -33,28 +42,25 @@ final class BorrowRequestReviewPanel extends JPanel {
         this.onBack = onBack;
         this.onSubmit = onSubmit;
         this.onConfirmationChanged = onConfirmationChanged;
-        setBackground(UiStyles.APP_BG);
-
-        JPanel card = new JPanel(new BorderLayout(0, 10));
-        card.setBackground(UiStyles.CARD_BG);
-        card.setBorder(BorderFactory.createCompoundBorder(
-                UiStyles.roundedCardBorder(Color.WHITE, UiStyles.BORDER_SUBTLE, 18),
-                BorderFactory.createEmptyBorder(11, 16, 10, 16)
-        ));
-        card.add(buildHeader(), BorderLayout.NORTH);
-        card.add(buildReviewContent(), BorderLayout.CENTER);
-        card.add(buildActions(), BorderLayout.SOUTH);
+        setOpaque(false);
 
         GridBagConstraints c = new GridBagConstraints();
-        c.gridx = 0;
         c.gridy = 0;
-        c.weightx = 1;
-        c.weighty = 1;
-        c.fill = GridBagConstraints.BOTH;
-        c.anchor = GridBagConstraints.NORTH;
-        add(card, c);
+        c.weighty = 0;
+        c.fill = GridBagConstraints.HORIZONTAL;
+        c.anchor = GridBagConstraints.NORTHWEST;
 
-        confirmation.addActionListener(e -> {
+        c.gridx = 0;
+        c.weightx = 1;
+        c.insets = new Insets(0, 0, 0, 20);
+        add(buildSummaryCard(), c);
+
+        c.gridx = 1;
+        c.weightx = 0;
+        c.insets = new Insets(0, 0, 0, 0);
+        add(buildConfirmationColumn(), c);
+
+        confirmation.addActionListener(event -> {
             submitButton.setEnabled(confirmation.isSelected());
             this.onConfirmationChanged.accept(confirmation.isSelected());
         });
@@ -78,357 +84,331 @@ final class BorrowRequestReviewPanel extends JPanel {
     }
 
     void showError(String message) {
-        errorLabel.setText(message);
+        errorLabel.setText(message == null || message.isBlank() ? " " : message);
     }
 
-    private JPanel buildHeader() {
-        JPanel header = new JPanel();
-        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
-        header.setBackground(UiStyles.CARD_BG);
+    private JPanel buildSummaryCard() {
+        JPanel card = new JPanel();
+        card.setOpaque(true);
+        card.setBackground(Color.WHITE);
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBorder(new RoundedCardBorder(BORDER, 12, 24));
 
-        JPanel titleRow = new JPanel(new BorderLayout(12, 0));
-        titleRow.setOpaque(false);
-        JLabel title = new JLabel("Equipment Borrowing Request");
-        title.setFont(UiStyles.FONT_SECTION.deriveFont(17f));
-        title.setForeground(UiStyles.TEXT_PRIMARY);
-        JLabel badge = new JLabel("Step 3 of 3");
-        badge.setFont(UiStyles.FONT_BOLD);
-        badge.setForeground(UiStyles.ACCENT_BLUE_HOVER);
-        badge.setOpaque(false);
-        badge.setBorder(BorderFactory.createCompoundBorder(
-                UiStyles.roundedCardBorder(UiStyles.CHIP_BG, UiStyles.CHIP_BORDER, 20),
-                BorderFactory.createEmptyBorder(4, 10, 4, 10)
-        ));
-        titleRow.add(title, BorderLayout.WEST);
-        titleRow.add(badge, BorderLayout.EAST);
+        JLabel title = new JLabel("Review your request");
+        title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 20));
+        title.setForeground(TEXT);
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.add(title);
+        card.add(Box.createVerticalStrut(4));
 
-        JPanel progress = new JPanel(new GridLayout(1, 3, 7, 0));
-        progress.setOpaque(false);
-        progress.add(progressSegment(UiStyles.STATUS_APPROVED_ICON));
-        progress.add(progressSegment(UiStyles.STATUS_APPROVED_ICON));
-        progress.add(progressSegment(UiStyles.ACCENT_BLUE));
-
-        JLabel reviewTitle = new JLabel("Review your request");
-        reviewTitle.setFont(UiStyles.FONT_SECTION.deriveFont(17f));
-        reviewTitle.setForeground(UiStyles.TEXT_PRIMARY);
-        reviewTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel subtitle = new JLabel(
-                "Please verify the information below before submitting your equipment borrowing request."
-        );
-        subtitle.setFont(UiStyles.FONT_SMALL);
-        subtitle.setForeground(UiStyles.TEXT_SECONDARY);
+        JLabel subtitle = new JLabel("Check everything below before you submit.");
+        subtitle.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        subtitle.setForeground(MUTED);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JSeparator divider = new JSeparator();
-        divider.setForeground(UiStyles.BORDER_SUBTLE);
-        divider.setAlignmentX(Component.LEFT_ALIGNMENT);
-        divider.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
+        card.add(subtitle);
+        card.add(Box.createVerticalStrut(16));
 
-        titleRow.setOpaque(false);
-        progress.setAlignmentX(Component.LEFT_ALIGNMENT);
-        progress.setMaximumSize(new Dimension(Integer.MAX_VALUE, 4));
-        header.add(titleRow);
-        header.add(Box.createVerticalStrut(7));
-        header.add(progress);
-        header.add(Box.createVerticalStrut(7));
-        header.add(reviewTitle);
-        header.add(Box.createVerticalStrut(2));
-        header.add(subtitle);
-        header.add(Box.createVerticalStrut(6));
-        header.add(divider);
-        return header;
-    }
+        card.add(sectionTitle("Equipment"));
+        card.add(buildSummaryRow("Item", itemName));
+        card.add(buildSummaryRow("Category", categoryValue));
+        card.add(buildSummaryRow("Quantity", quantityValue));
+        card.add(Box.createVerticalStrut(12));
 
-    private JPanel progressSegment(Color color) {
-        JPanel segment = new JPanel();
-        segment.setOpaque(true);
-        segment.setBackground(color);
-        segment.setPreferredSize(new Dimension(1, 4));
-        return segment;
-    }
+        card.add(sectionTitle("Borrower"));
+        card.add(buildSummaryRow("Name", requesterValue));
+        card.add(buildSummaryRow("Room / laboratory", roomValue));
+        card.add(Box.createVerticalStrut(12));
 
-    private JPanel buildReviewContent() {
-        JPanel content = new JPanel(new GridLayout(2, 2, 9, 8));
-        content.setOpaque(false);
-        content.add(buildEquipmentCard());
-        content.add(buildBorrowerCard());
-        content.add(buildScheduleCard());
-        content.add(buildReminder());
-        return content;
-    }
-
-    private JPanel buildEquipmentCard() {
-        JPanel card = reviewCard();
-        JPanel details = new JPanel(new BorderLayout(9, 5));
-        details.setOpaque(false);
-        JPanel itemHead = new JPanel(new BorderLayout(8, 0));
-        itemHead.setOpaque(false);
-        itemHead.add(new HardwareIcon(), BorderLayout.WEST);
-        JPanel labels = new JPanel(new GridLayout(2, 1, 0, 2));
-        labels.setOpaque(false);
-        itemName.setFont(UiStyles.FONT_BOLD);
-        itemName.setForeground(UiStyles.TEXT_PRIMARY);
-        categoryValue.setFont(UiStyles.FONT_SMALL);
-        categoryValue.setForeground(UiStyles.TEXT_SECONDARY);
-        labels.add(itemName);
-        labels.add(categoryValue);
-        itemHead.add(labels, BorderLayout.CENTER);
-        itemHead.add(pill("Selected item", UiStyles.SUCCESS_BG, UiStyles.SUCCESS_FG), BorderLayout.EAST);
-
-        JPanel quantityRow = new JPanel(new BorderLayout());
-        quantityRow.setOpaque(false);
-        JLabel label = fieldLabel("Quantity");
-        quantityValue.setFont(UiStyles.FONT_BOLD);
-        quantityValue.setHorizontalAlignment(SwingConstants.RIGHT);
-        quantityRow.add(label, BorderLayout.WEST);
-        quantityRow.add(quantityValue, BorderLayout.EAST);
-        details.add(itemHead, BorderLayout.NORTH);
-        details.add(quantityRow, BorderLayout.SOUTH);
-        card.add(sectionTitle("Equipment Information"), BorderLayout.NORTH);
-        card.add(details, BorderLayout.CENTER);
+        card.add(sectionTitle("Schedule"));
+        card.add(buildSummaryRow("Borrow date", borrowDateValue));
+        card.add(buildSummaryRow("Return date", valueLabel("To be set by admin")));
+        card.add(Box.createVerticalStrut(4));
         return card;
     }
 
-    private JPanel buildBorrowerCard() {
-        JPanel card = reviewCard();
-        JPanel rows = new JPanel(new GridLayout(2, 1, 0, 6));
-        rows.setOpaque(false);
-        rows.add(valueRow("Requester", requesterValue));
-        rows.add(valueRow("Room / Laboratory", roomValue));
-        card.add(sectionTitle("Borrower Information"), BorderLayout.NORTH);
-        card.add(rows, BorderLayout.CENTER);
-        return card;
-    }
+    private JPanel buildConfirmationColumn() {
+        JPanel column = new JPanel();
+        column.setOpaque(false);
+        column.setLayout(new BoxLayout(column, BoxLayout.Y_AXIS));
+        column.setMinimumSize(new Dimension(300, 0));
+        column.setMaximumSize(new Dimension(340, Integer.MAX_VALUE));
 
-    private JPanel buildScheduleCard() {
-        JPanel card = reviewCard();
-        JPanel rows = new JPanel(new GridLayout(2, 1, 0, 6));
-        rows.setOpaque(false);
-
-        JPanel borrowDateRow = new JPanel(new BorderLayout(7, 0));
-        borrowDateRow.setOpaque(false);
-        JLabel dateLabel = fieldLabel("BORROW DATE");
-        dateLabel.setFont(new Font("SansSerif", Font.BOLD, 10));
-        JPanel dateValue = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
-        dateValue.setOpaque(false);
-        dateValue.add(new CalendarIcon());
-        borrowDateValue.setFont(UiStyles.FONT_BOLD);
-        dateValue.add(borrowDateValue);
-        borrowDateRow.add(dateLabel, BorderLayout.WEST);
-        borrowDateRow.add(dateValue, BorderLayout.EAST);
-
-        JPanel returnDateRow = new JPanel(new BorderLayout(7, 0));
-        returnDateRow.setOpaque(false);
-        JLabel returnLabel = fieldLabel("RETURN DATE");
-        returnLabel.setFont(new Font("SansSerif", Font.BOLD, 10));
-        JPanel returnValue = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        returnValue.setOpaque(false);
-        JLabel toBeAssigned = valueLabel();
-        toBeAssigned.setText("To be assigned");
-        toBeAssigned.setFont(UiStyles.FONT_BOLD);
-        returnValue.add(toBeAssigned);
-        returnValue.add(pill("Admin approval", UiStyles.CHIP_BG, UiStyles.ACCENT_BLUE_HOVER));
-        returnDateRow.add(returnLabel, BorderLayout.WEST);
-        returnDateRow.add(returnValue, BorderLayout.EAST);
-        rows.add(borrowDateRow);
-        rows.add(returnDateRow);
-
-        card.add(sectionTitle("Borrowing Schedule"), BorderLayout.NORTH);
-        card.add(rows, BorderLayout.CENTER);
-        return card;
+        column.add(buildReminder());
+        column.add(Box.createVerticalStrut(16));
+        column.add(buildConfirmationCard());
+        return column;
     }
 
     private JPanel buildReminder() {
-        JPanel reminder = new JPanel(new BorderLayout(8, 5));
-        reminder.setBackground(UiStyles.CHIP_BG);
+        JPanel reminder = new JPanel(new BorderLayout(10, 0));
+        reminder.setOpaque(true);
+        reminder.setBackground(PALE_BLUE);
         reminder.setBorder(BorderFactory.createCompoundBorder(
-                UiStyles.roundedCardBorder(UiStyles.CHIP_BG, UiStyles.CHIP_BORDER, 14),
-                BorderFactory.createEmptyBorder(8, 10, 8, 10)
+                new RoundedBorder(PALE_BLUE, 12),
+                BorderFactory.createEmptyBorder(14, 14, 14, 14)
         ));
-        JPanel title = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        title.setOpaque(false);
-        title.add(new InfoIcon());
-        JLabel heading = sectionTitle("Important Reminder");
-        title.add(heading);
-        JTextArea message = new JTextArea(
-                "Your request will be reviewed by the administrator. The return date will be assigned after approval."
+        reminder.add(new InfoIcon(), BorderLayout.WEST);
+
+        JLabel message = new JLabel(
+                "<html>The administrator will review your request. "
+                        + "You will get a return date once it is approved.</html>"
         );
-        message.setRows(2);
-        message.setColumns(35);
-        message.setLineWrap(true);
-        message.setWrapStyleWord(true);
-        message.setEditable(false);
-        message.setFocusable(false);
-        message.setOpaque(false);
-        message.setBorder(BorderFactory.createEmptyBorder());
-        message.setFont(UiStyles.FONT_SMALL);
-        message.setForeground(UiStyles.TEXT_SECONDARY);
-        reminder.add(title, BorderLayout.NORTH);
+        message.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        message.setForeground(new Color(0x1E3A8A));
         reminder.add(message, BorderLayout.CENTER);
+        reminder.setAlignmentX(Component.LEFT_ALIGNMENT);
         return reminder;
     }
 
-    private JPanel buildActions() {
-        JPanel actions = new JPanel(new BorderLayout(8, 0));
-        actions.setOpaque(false);
-        actions.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UiStyles.BORDER_SUBTLE));
+    private JPanel buildConfirmationCard() {
+        JPanel card = new JPanel();
+        card.setOpaque(true);
+        card.setBackground(Color.WHITE);
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBorder(new RoundedCardBorder(BORDER, 12, 20));
 
-        JPanel confirmRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
-        confirmRow.setOpaque(false);
+        confirmation.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        confirmation.setText(
+                "<html><div style='width:225px'>I confirm the information beside is correct.</div></html>"
+        );
+        confirmation.setForeground(TEXT);
         confirmation.setOpaque(false);
-        confirmation.setFont(UiStyles.FONT_SMALL);
-        confirmation.setForeground(UiStyles.TEXT_PRIMARY);
+        confirmation.setFocusPainted(false);
+        confirmation.setUI(new BasicCheckBoxUI() {
+            @Override
+            protected void paintFocus(
+                    Graphics graphics,
+                    AbstractButton button,
+                    Rectangle viewRect,
+                    Rectangle textRect,
+                    Rectangle iconRect
+            ) {
+            }
+        });
         confirmation.setIcon(new ConfirmationIcon(false));
         confirmation.setSelectedIcon(new ConfirmationIcon(true));
-        confirmation.setFocusPainted(false);
-        confirmRow.add(confirmation);
+        confirmation.setBorder(new ConfirmationFocusBorder());
+        confirmation.setAlignmentX(Component.LEFT_ALIGNMENT);
+        confirmation.setMaximumSize(new Dimension(Integer.MAX_VALUE, 52));
+        card.add(confirmation);
+        card.add(Box.createVerticalStrut(12));
 
-        JPanel navigation = new JPanel(new BorderLayout());
-        navigation.setOpaque(false);
-        JButton backButton = new JButton("<- Back");
-        UiStyles.styleSecondaryButton(backButton);
-        backButton.addActionListener(e -> onBack.run());
-        UiStyles.stylePrimaryButton(submitButton);
+        errorLabel.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        errorLabel.setForeground(RED);
+        errorLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        errorLabel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        card.add(errorLabel);
+
+        submitButton.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        submitButton.setForeground(Color.WHITE);
+        submitButton.setPreferredSize(new Dimension(300, 44));
+        submitButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        submitButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+        submitButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        submitButton.setBorder(new FocusOutlineBorder(new RoundedBorder(BLUE, 8)));
         submitButton.setEnabled(false);
-        submitButton.addActionListener(e -> {
+        submitButton.addActionListener(event -> {
             if (confirmation.isSelected()) {
                 onSubmit.run();
             }
         });
-        navigation.add(backButton, BorderLayout.WEST);
-        navigation.add(submitButton, BorderLayout.EAST);
+        card.add(submitButton);
+        card.add(Box.createVerticalStrut(12));
 
-        JPanel footer = new JPanel();
-        footer.setLayout(new BoxLayout(footer, BoxLayout.Y_AXIS));
-        footer.setOpaque(false);
-        errorLabel.setFont(UiStyles.FONT_SMALL);
-        errorLabel.setForeground(UiStyles.ERROR_FG);
-        errorLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        confirmRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        navigation.setAlignmentX(Component.LEFT_ALIGNMENT);
-        footer.add(errorLabel);
-        footer.add(confirmRow);
-        footer.add(navigation);
-        actions.add(footer, BorderLayout.CENTER);
-        return actions;
-    }
-
-    private JPanel reviewCard() {
-        JPanel card = new JPanel(new BorderLayout(0, 8));
-        card.setBackground(Color.WHITE);
-        card.setBorder(BorderFactory.createCompoundBorder(
-                UiStyles.roundedCardBorder(Color.WHITE, UiStyles.BORDER_SUBTLE, 14),
-                BorderFactory.createEmptyBorder(9, 11, 9, 11)
-        ));
+        JButton backButton = new JButton("Back");
+        backButton.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        backButton.setForeground(TEXT);
+        backButton.setBackground(Color.WHITE);
+        backButton.setOpaque(true);
+        backButton.setFocusPainted(false);
+        backButton.setPreferredSize(new Dimension(300, 44));
+        backButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        backButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+        backButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        backButton.setBorder(new FocusOutlineBorder(new RoundedBorder(new Color(0xD1D5DB), 8)));
+        backButton.addActionListener(event -> onBack.run());
+        card.add(backButton);
         return card;
-    }
-
-    private JPanel valueRow(String labelText, JLabel value) {
-        JPanel row = new JPanel(new BorderLayout(8, 0));
-        row.setOpaque(false);
-        JLabel label = fieldLabel(labelText);
-        value.setFont(UiStyles.FONT_BOLD);
-        value.setHorizontalAlignment(SwingConstants.RIGHT);
-        row.add(label, BorderLayout.WEST);
-        row.add(value, BorderLayout.CENTER);
-        return row;
     }
 
     private JLabel sectionTitle(String text) {
         JLabel label = new JLabel(text);
-        label.setFont(UiStyles.FONT_BOLD);
-        label.setForeground(UiStyles.TEXT_PRIMARY);
+        label.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+        label.setForeground(MUTED);
+        label.setBorder(BorderFactory.createEmptyBorder(0, 0, 5, 0));
+        label.setAlignmentX(Component.LEFT_ALIGNMENT);
+        label.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
         return label;
     }
 
-    private JLabel fieldLabel(String text) {
-        JLabel label = new JLabel(text);
-        label.setFont(UiStyles.FONT_SMALL);
-        label.setForeground(UiStyles.TEXT_SECONDARY);
-        return label;
+    private JPanel buildSummaryRow(String title, JLabel value) {
+        JPanel row = new JPanel(new BorderLayout(12, 0));
+        row.setOpaque(false);
+        row.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER));
+        row.setPreferredSize(new Dimension(500, 42));
+        row.setMinimumSize(new Dimension(1, 42));
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+
+        JLabel label = new JLabel(title);
+        label.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        label.setForeground(MUTED);
+        value.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        value.setForeground(TEXT);
+        value.setHorizontalAlignment(SwingConstants.RIGHT);
+        row.add(label, BorderLayout.WEST);
+        row.add(value, BorderLayout.CENTER);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return row;
     }
 
     private static JLabel valueLabel() {
         JLabel label = new JLabel();
-        label.setFont(UiStyles.FONT_BOLD);
-        label.setForeground(UiStyles.TEXT_PRIMARY);
-        label.setToolTipText(null);
+        label.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        label.setForeground(TEXT);
         return label;
     }
 
-    private JLabel pill(String text, Color background, Color foreground) {
-        JLabel label = new JLabel(text);
-        label.setFont(new Font("SansSerif", Font.BOLD, 9));
-        label.setForeground(foreground);
-        label.setOpaque(false);
-        label.setBorder(BorderFactory.createCompoundBorder(
-                UiStyles.roundedCardBorder(background, background, 18),
-                BorderFactory.createEmptyBorder(3, 6, 3, 6)
-        ));
+    private static JLabel valueLabel(String value) {
+        JLabel label = valueLabel();
+        label.setText(value);
         return label;
     }
 
-    private static final class HardwareIcon extends JComponent {
-        private HardwareIcon() {
-            setPreferredSize(new Dimension(34, 34));
+    private static final class RoundedCardBorder extends AbstractBorder {
+        private final Color color;
+        private final int radius;
+        private final int padding;
+
+        private RoundedCardBorder(Color color, int radius, int padding) {
+            this.color = color;
+            this.radius = radius;
+            this.padding = padding;
         }
 
         @Override
-        protected void paintComponent(Graphics graphics) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(UiStyles.CHIP_BG);
-            g2.fillRoundRect(0, 0, 34, 34, 9, 9);
-            g2.setColor(UiStyles.ACCENT_BLUE_HOVER);
-            g2.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2.drawRoundRect(9, 9, 16, 16, 3, 3);
-            for (int i = 0; i < 4; i++) {
-                int offset = 11 + i * 4;
-                g2.drawLine(offset, 5, offset, 9);
-                g2.drawLine(offset, 25, offset, 29);
-                g2.drawLine(5, offset, 9, offset);
-                g2.drawLine(25, offset, 29, offset);
+        public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(color);
+            g.setStroke(new BasicStroke(1f));
+            g.draw(new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, width - 1f, height - 1f, radius, radius));
+            g.dispose();
+        }
+
+        @Override
+        public Insets getBorderInsets(Component component) {
+            return new Insets(padding, padding, padding, padding);
+        }
+    }
+
+    private static final class RoundedBorder extends AbstractBorder {
+        private final Color color;
+        private final int radius;
+
+        private RoundedBorder(Color color, int radius) {
+            this.color = color;
+            this.radius = radius;
+        }
+
+        @Override
+        public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(color);
+            g.setStroke(new BasicStroke(1f));
+            g.draw(new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, width - 1f, height - 1f, radius, radius));
+            g.dispose();
+        }
+
+        @Override
+        public Insets getBorderInsets(Component component) {
+            return new Insets(1, 1, 1, 1);
+        }
+    }
+
+    private static final class FocusOutlineBorder extends AbstractBorder {
+        private final Border delegate;
+
+        private FocusOutlineBorder(Border delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+            delegate.paintBorder(component, graphics, x, y, width, height);
+            if (component.hasFocus()) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(BLUE);
+                g.setStroke(new BasicStroke(2f));
+                g.drawRoundRect(x + 2, y + 2, Math.max(0, width - 5), Math.max(0, height - 5), 8, 8);
+                g.dispose();
             }
-            g2.dispose();
+        }
+
+        @Override
+        public Insets getBorderInsets(Component component) {
+            return delegate.getBorderInsets(component);
         }
     }
 
-    private static final class CalendarIcon extends JComponent {
-        private CalendarIcon() {
-            setPreferredSize(new Dimension(16, 16));
+    private static final class ConfirmationFocusBorder extends AbstractBorder {
+        @Override
+        public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+            if (!component.hasFocus()) {
+                return;
+            }
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(BLUE);
+            g.setStroke(new BasicStroke(2f));
+            g.drawRoundRect(x + 1, y + 1, Math.max(0, width - 3), Math.max(0, height - 3), 8, 8);
+            g.dispose();
+        }
+
+        @Override
+        public Insets getBorderInsets(Component component) {
+            return new Insets(5, 6, 5, 6);
+        }
+    }
+
+    private static final class PrimaryButton extends JButton {
+        private PrimaryButton(String text) {
+            super(text);
+            setOpaque(false);
+            setContentAreaFilled(false);
+            setFocusPainted(false);
         }
 
         @Override
         protected void paintComponent(Graphics graphics) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(UiStyles.ACCENT_BLUE_HOVER);
-            g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2.drawRoundRect(2, 3, 12, 11, 3, 3);
-            g2.drawLine(2, 6, 14, 6);
-            g2.drawLine(5, 1, 5, 4);
-            g2.drawLine(11, 1, 11, 4);
-            g2.dispose();
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(isEnabled() ? BLUE : new Color(0x8FA8EA));
+            g.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
+            g.dispose();
+            super.paintComponent(graphics);
         }
     }
 
     private static final class InfoIcon extends JComponent {
         private InfoIcon() {
-            setPreferredSize(new Dimension(19, 19));
+            setPreferredSize(new Dimension(20, 20));
+            setMinimumSize(new Dimension(20, 20));
         }
 
         @Override
         protected void paintComponent(Graphics graphics) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(UiStyles.ACCENT_BLUE);
-            g2.fillOval(1, 1, 17, 17);
-            g2.setColor(Color.WHITE);
-            g2.setFont(new Font("SansSerif", Font.BOLD, 12));
-            FontMetrics metrics = g2.getFontMetrics();
-            String glyph = "i";
-            g2.drawString(glyph, (getWidth() - metrics.stringWidth(glyph)) / 2,
-                    (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
-            g2.dispose();
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(BLUE);
+            g.setStroke(new BasicStroke(1.5f));
+            g.drawOval(2, 2, 16, 16);
+            g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+            FontMetrics metrics = g.getFontMetrics();
+            g.drawString("i", (getWidth() - metrics.stringWidth("i")) / 2,
+                    (getHeight() + metrics.getAscent() - metrics.getDescent()) / 2);
+            g.dispose();
         }
     }
 
@@ -441,34 +421,30 @@ final class BorrowRequestReviewPanel extends JPanel {
 
         @Override
         public void paintIcon(Component component, Graphics graphics, int x, int y) {
-            Graphics2D g2 = (Graphics2D) graphics.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(checked ? BLUE : new Color(0x9CA3AF));
+            g.setStroke(new BasicStroke(1.4f));
+            g.drawRoundRect(x + 2, y + 2, 18, 18, 3, 3);
             if (checked) {
-                g2.setColor(UiStyles.STATUS_APPROVED_ICON);
-                g2.fillOval(x + 2, y + 2, 16, 16);
-                g2.setColor(Color.WHITE);
-                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                Path2D check = new Path2D.Float();
-                check.moveTo(x + 5, y + 10);
-                check.lineTo(x + 8, y + 13);
-                check.lineTo(x + 15, y + 6);
-                g2.draw(check);
-            } else {
-                g2.setColor(UiStyles.BORDER_SUBTLE);
-                g2.setStroke(new BasicStroke(1.6f));
-                g2.drawOval(x + 2, y + 2, 16, 16);
+                g.setColor(BLUE);
+                g.fillRoundRect(x + 3, y + 3, 16, 16, 3, 3);
+                g.setColor(Color.WHITE);
+                g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.drawLine(x + 6, y + 11, x + 9, y + 14);
+                g.drawLine(x + 9, y + 14, x + 16, y + 7);
             }
-            g2.dispose();
+            g.dispose();
         }
 
         @Override
         public int getIconWidth() {
-            return 20;
+            return 22;
         }
 
         @Override
         public int getIconHeight() {
-            return 20;
+            return 22;
         }
     }
 }

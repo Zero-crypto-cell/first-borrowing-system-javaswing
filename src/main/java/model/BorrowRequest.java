@@ -4,6 +4,22 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
 public class BorrowRequest {
+    public enum ReturnCondition {
+        GOOD("Good"),
+        DAMAGED("Damaged"),
+        MISSING_PARTS("Missing parts");
+
+        private final String label;
+
+        ReturnCondition(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+    }
+
     public enum Status {
         PENDING,
         APPROVED,
@@ -20,6 +36,9 @@ public class BorrowRequest {
     private final LocalDate borrowDate;
     private LocalDate dueDate;
     private LocalDate returnDate;
+    private String returnTimestamp;
+    private ReturnCondition returnCondition;
+    private String returnNote = "";
     private String adminNote = "";
     private Status status = Status.PENDING;
 
@@ -128,6 +147,32 @@ public class BorrowRequest {
 
     public void setReturnDate(LocalDate returnDate) {
         this.returnDate = returnDate;
+    }
+
+    public String getReturnTimestamp() {
+        return returnTimestamp;
+    }
+
+    public ReturnCondition getReturnCondition() {
+        return returnCondition;
+    }
+
+    public String getReturnConditionLabel() {
+        return returnCondition == null ? "-" : returnCondition.getLabel();
+    }
+
+    public String getReturnNote() {
+        return returnNote;
+    }
+
+    public String getReturnNoteDisplay() {
+        return returnNote == null || returnNote.isBlank() ? "-" : returnNote;
+    }
+
+    public void setReturnDetails(ReturnCondition condition, String note, String timestamp) {
+        this.returnCondition = condition;
+        this.returnNote = note == null ? "" : note.trim();
+        this.returnTimestamp = timestamp;
     }
 
     public boolean isDueToday() {
