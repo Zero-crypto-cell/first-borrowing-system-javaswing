@@ -221,12 +221,10 @@ public class InstructorRequestPanel extends JPanel {
     private static final class StatusCountChip extends JPanel {
         private final JLabel countLabel = new JLabel("0");
         private final String status;
-        private final Color countColor;
 
         private StatusCountChip(String status, Color countColor) {
             super(new FlowLayout(FlowLayout.CENTER, 4, 0));
             this.status = status;
-            this.countColor = countColor;
             setOpaque(true);
             setBackground(Color.WHITE);
             setBorder(BorderFactory.createCompoundBorder(

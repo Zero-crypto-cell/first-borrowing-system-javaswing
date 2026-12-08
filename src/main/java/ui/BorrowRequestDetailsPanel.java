@@ -10,7 +10,6 @@ import javax.swing.event.DocumentListener;
 import java.awt.*;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
-import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -526,14 +525,6 @@ final class BorrowRequestDetailsPanel extends JPanel {
         label.setPreferredSize(new Dimension(1, 16));
         label.setMinimumSize(new Dimension(1, 16));
         label.setMaximumSize(new Dimension(Integer.MAX_VALUE, 16));
-        return label;
-    }
-
-    private static JLabel fieldLabel(String text) {
-        JLabel label = new JLabel(text);
-        label.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
-        label.setForeground(new Color(0x111827));
-        label.setAlignmentX(Component.LEFT_ALIGNMENT);
         return label;
     }
 
